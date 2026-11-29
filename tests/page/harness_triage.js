@@ -98,6 +98,24 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   ok('a thread with no brief isn\'t drafted from the open thread\'s', !!forPriya && !forPriya.includes('other systems say') && !forPriya.includes('sponsor deck'), (/other systems say[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
   ok('or from the open thread\'s web context', !!forPriya && !forPriya.includes('Public web information'), (/Public web information[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
   await c2.close();
+  // A verdict is for the thread as Triage read it. A newer message on a skip or read thread takes it out of its group,
+  // so Clear and Mark read can't act on mail Triage never saw, and its tidy-up leaves Review.
+  const c3 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p3 = await c3.newPage(); p3.on('pageerror', (e) => errs.push(e.message));
+  await p3.addInitScript(fake); await p3.addInitScript(tap); await p3.goto('file://' + page); await p3.waitForTimeout(2200);
+  await p3.click('#triageBtn'); await p3.waitForTimeout(1600);
+  const heads3 = () => p3.$$eval('#list .lsec', (x) => x.map((e) => e.textContent.trim()));
+  const under = (h) => p3.evaluate((h) => { const s = [...document.querySelectorAll('#list .lsec')].find((e) => e.textContent.startsWith(h)); const ids = []; let e = s && s.nextElementSibling; while (e && e.classList.contains('thread')) { ids.push(e.dataset.id); e = e.nextElementSibling; } return ids.sort().join(','); }, h);
+  ok('triaged: t8 is FYI, t6 is Worth reading, 3 tidy-ups in Review', (await under('FYI')) === 't4,t5,t7,t8' && (await under('Worth reading')) === 't6' && (await p3.textContent('#reviewCount')) === '3', (await heads3()).join(' | '));
+  await p3.evaluate(() => { window.__newer = { t8: 'mt8b', t6: 'mt6b' }; document.querySelectorAll('.toast').forEach((t) => t.remove()); });
+  await p3.click('#refreshBtn'); await p3.waitForTimeout(1500);
+  ok('new mail on a skip thread takes it out of FYI', (await under('FYI')) === 't4,t5,t7', (await heads3()).join(' | '));
+  ok('new mail on a read thread takes it out of Worth reading', (await under('Worth reading')) === '', await under('Worth reading'));
+  ok('both go back to Not sorted yet, with no next step', (await under('Not sorted yet')) === 't6,t8' && !(await p3.$('.thread[data-id="t8"] .nxgo')) && !(await p3.$('.thread[data-id="t6"] .nxgo')), await under('Not sorted yet'));
+  ok('the stale tidy-up leaves Review', (await p3.textContent('#reviewCount')) === '2', await p3.textContent('#reviewCount'));
+  await p3.evaluate(() => { window.__calls = []; }); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(200); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(1500);
+  const w3 = (await p3.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId)));
+  ok('Clear leaves the thread with new mail in the inbox', w3.some((x) => x === 'unlabel_thread t5') && !w3.some((x) => / t8$| t6$/.test(x)), w3.join(', '));
+  await c3.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

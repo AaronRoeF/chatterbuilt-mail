@@ -2153,7 +2153,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (soft) { const keepOld = (state.pages || 1) > 1, oldTok = state.nextToken0; const m = mergeFresh(state.threads, threads, !more || !keepOld); threads = m.threads; if (m.kept) { more = true; if (oldTok) state.nextToken = oldTok; } else state.pages = 1; }
       else if (!append) state.pages = 1;
       if (append) state.pages = (state.pages || 1) + 1;
-      state.threads = append ? state.threads.concat(threads) : threads;
+      state.threads = append ? state.threads.concat(threads) : threads; dropStaleTriage();
       state.hasMore = !!more; if (append || !soft || (state.pages || 1) === 1) state.nextToken0 = state.nextToken;
       $("moreBtn").hidden = !state.hasMore;
       $("countText").textContent = state.threads.length + (state.estimate ? " of ~" + Math.max(state.estimate, state.threads.length) : "");
@@ -2704,10 +2704,17 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       box.innerHTML = '<div class="lbl">Summary</div>' + esc(text);
     } catch (e) { box.innerHTML = '<div class="lbl">Summary</div>' + esc(mcpCopy(e, aiLabel()) || "Stopped."); }
   }
+  // A verdict is for the thread as Triage read it. One whose thread has a newer message since is dropped, along with
+  // its tidy-up in Review, so Clear, Mark read and Review can't act on mail Triage never saw.
+  function dropStaleTriage() {
+    const old = state.threads.filter((t) => state.triage[t.id] && state.triage[t.id].sig !== lastId(t)).map((t) => t.id);
+    old.forEach((id) => { delete state.triage[id]; }); if (old.length) dropProposals(old);
+  }
   async function triage() {
     if (!state.threads.length) return;
     const btn = $("triageBtn"); btn.disabled = true; btn.textContent = "Triaging…";
     const rows = state.threads.slice(0, 40).map((t) => { const m = (t.messages && t.messages[0]) || {}; return { id: t.id, from: m.sender || "", subject: m.subject || "", preview: (state.preview[t.id] || decodeEnt(m.snippet) || "").slice(0, 120), msgs: t.messageCount || 1 }; });
+    const sigs = new Map(state.threads.slice(0, 40).map((t) => [String(t.id), lastId(t)]));
     const wantActs = featOn("review") && state.mode !== "waiting";
     const opts = nextOpts();
     let folders = [];
@@ -2735,7 +2742,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       const out = parseJsonArray(text);
       if (!out) throw { code: "tool_error", message: "the model didn't return a JSON list" };
       state.triage = {};
-      out.forEach((r) => { if (!r || !r.id) return; const pr = ["reply", "read", "skip"].includes(r.priority) ? r.priority : "read"; state.triage[String(r.id)] = { priority: pr, why: String(r.why || ""), next: cleanNext(r, pr) }; });
+      out.forEach((r) => { if (!r || !r.id) return; const pr = ["reply", "read", "skip"].includes(r.priority) ? r.priority : "read"; state.triage[String(r.id)] = { priority: pr, why: String(r.why || ""), next: cleanNext(r, pr), sig: sigs.get(String(r.id)) }; });
+      dropStaleTriage();
       let nprops = 0;
       if (wantActs) {
         const props = [];
