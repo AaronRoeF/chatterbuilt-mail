@@ -1,0 +1,64 @@
+# The page's Playwright suites: bash tests/page/run-all.sh. About 25 minutes, most of it fixed waits.
+# Needs no secrets, no API keys and no real mailbox: made-up mail, fake connectors, the server's demo provider.
+#
+# This does not run on every pull request. It takes that long, and one check is known to fail:
+# "phone: bar comes back after typing" in the harness suite failed in both full runs on a clean main
+# (fd18a9f) and in one of three runs of that suite alone. It waits 120 ms for a bar the page restores
+# from a 50 ms timer (tests/page/harness.js). Until that wait is longer, expect this suite to be red.
+# A page.click timeout in page-mark also showed once in seven runs.
+#
+# It runs when:
+#   - you press "Run workflow" on the Actions tab (or: gh workflow run page-suites.yml), or
+#   - a pull request carries the "page-harness" label.
+name: Page suites
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-suites-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suites:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'page-harness')
+    name: Page suites (Playwright, Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The hosted, app and serverpages suites run their own "npm ci" in server/.
+      # Keep install scripts off there too, as in ci.yml.
+      npm_config_ignore_scripts: "true"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            tests/page/package-lock.json
+            server/package-lock.json
+      - name: Install the pinned Playwright and pdf.js
+        working-directory: tests/page
+        run: npm ci --ignore-scripts
+      # --with-deps adds the system libraries Chromium needs on Linux. On macOS it does nothing.
+      - name: Install the Chromium that Playwright version drives
+        working-directory: tests/page
+        run: npx playwright install --with-deps chromium
+      - name: Run every suite
+        run: bash tests/page/run-all.sh
+      - name: Keep each suite's full output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: page-suite-logs
+          path: tests/page/out/logs/
+          if-no-files-found: ignore
+          retention-days: 14
