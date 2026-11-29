@@ -325,7 +325,7 @@ const fake = () => {
   ok('phone review: sheet scrolls', await mp.evaluate(() => { const b = document.getElementById('modalBody'); return b.scrollHeight > b.clientHeight; }));
   ok('phone review: Apply stays in view before scrolling', await mp.evaluate(() => { const a = document.getElementById('rvApply').getBoundingClientRect(); return a.bottom <= innerHeight && a.top >= 0; }));
   await mp.screenshot({ path: path.join(OUT, '10c-phone-review-top.png') });
-  const lastRv = await mp.$$eval('[data-rv]', (els) => els.length - 1);
+  const lastRv = await mp.$$eval('[data-rv]', (els) => els[els.length - 1].dataset.rv); // a box is named by its thread
   await mp.locator('[data-rv="' + lastRv + '"]').scrollIntoViewIfNeeded(); await mp.waitForTimeout(100);
   await mp.tap('[data-rv="' + lastRv + '"]'); await mp.waitForTimeout(80);
   ok('phone review: last item can be unticked', !(await mp.isChecked('[data-rv="' + lastRv + '"]')));

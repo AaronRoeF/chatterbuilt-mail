@@ -41,6 +41,8 @@ Press **Triage** next to the search box. The AI reads the first 40 threads in th
 
 The list then groups into **Needs you**, **Worth reading** and **FYI**, and each row gets a reason of a few words.
 
+A mark is for the thread as Triage read it. When a newer message arrives on a thread and the list updates, that thread goes back to **Not sorted yet** and its suggestion leaves Review, so **Clear**, **Mark read** and Review never act on mail Triage hasn't seen. Press **Triage** again to sort it.
+
 ### A next step on every row
 
 Sorting is half of it. Each triaged row also gets one button: the next step Triage thinks you'll take. Press it and it happens.

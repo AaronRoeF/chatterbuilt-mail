@@ -112,6 +112,12 @@ const wrap = () => {
   const gw = await gm();
   ok('Waiting finds Jordan', (await pg.textContent('#list')).includes('Jordan'));
   ok('Waiting verifies each sent thread in full', gw.filter((c) => c.slug === 'GMAIL_FETCH_MESSAGE_BY_THREAD_ID').length >= 1);
+  // 60 threads sent inside the wait fill the first 50 Waiting checks: it pages back past them to the mail that can be waiting
+  await pg.evaluate(() => { window.__sentFlood = 60; }); await clear(); await pg.click('#refreshBtn');
+  for (let i = 0; i < 150 && !/waiting/.test(await pg.textContent('#countText')); i++) await pg.waitForTimeout(100);
+  const fq = (await gm()).filter((c) => c.slug === 'GMAIL_FETCH_EMAILS').map((c) => c.args.query);
+  ok('Waiting looks past 60 threads sent inside the wait', (await pg.textContent('#list')).includes('Jordan') && (await pg.textContent('#countText')).trim() === '2 waiting · 62 sent threads checked' && fq.some((q) => /^\(in:sent newer_than:\d+d\) before:/.test(q)), (await pg.textContent('#countText')).trim() + ' | ' + [...new Set(fq)].join(' | '));
+  await pg.evaluate(() => { window.__sentFlood = 0; });
   await pg.click('.chip[data-key="inbox"]'); await pg.waitForTimeout(2000);
 
   // draft box text via get_draft

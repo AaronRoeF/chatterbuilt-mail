@@ -191,6 +191,21 @@ const wrap = () => {
   ok('All inboxes: drafts from every account sort by date, newest first, once their details are in', JSON.stringify(dorder) === '["dp1","d1"]', JSON.stringify(dorder));
   ok('bash commands only read and write the cache file', bashLog.every((c) => /^F='\/mnt\/files\/mex\/f\d+\.json'; O='\/mnt\/files\/mex\/f\d+\.cbf?\.json'; jq /.test(c) || /^printf '<' && tail -c \+\d+ '\/mnt\/files\/mex\/f\d+\.cbf?\.json' \| head -c 30000 && printf '>'$/.test(c)), bashLog.map((c) => c.slice(0, 60)).join(' || '));
 
+  // Sweep: an unsubscribe email leaves from the account the newsletter came to, not the account of the thread that
+  // happens to be open (a personal thread here, while The Weekly Byte writes to the work address).
+  const sc = await b.newContext({ viewport: { width: 1440, height: 900 } }); const sp = await sc.newPage(); sp.on('pageerror', (e) => errs.push('sweep: ' + e.message));
+  await sp.addInitScript(fake); await sp.addInitScript(NO_CACHE); await sp.goto('file://' + page); await sp.waitForTimeout(2500);
+  await sp.click('.thread[data-id="p1"]'); await sp.waitForTimeout(1800);
+  await sp.click('#toolsBtn'); await sp.click('#sweepBtn'); await sp.click('#swScan'); await sp.waitForTimeout(2000);
+  const wi = (await sp.$$eval('#swList .mitem', (els) => els.map((e) => e.textContent))).findIndex((t) => /weeklybyte/i.test(t));
+  await sp.click('[data-swu="' + wi + '"]'); await sp.waitForTimeout(2500);
+  await sp.evaluate(() => { window.__calls = []; });
+  await sp.click('[data-swm="' + wi + '"]'); await sp.click('[data-swm="' + wi + '"]'); await sp.waitForTimeout(1200);
+  const su = (await sp.evaluate(() => window.__calls)).map((c) => ((c.input || {}).tools || [])[0] || {}).filter((t) => /^GMAIL_(SEND|REPLY|CREATE)/.test(t.tool_slug || ''));
+  ok('sweep: the unsubscribe email goes out once, to the list\'s address', su.length === 1 && su[0].tool_slug === 'GMAIL_SEND_EMAIL' && su[0].arguments.recipient_email === 'leave@weeklybyte.example', JSON.stringify(su.map((t) => [t.tool_slug, t.arguments.recipient_email])));
+  ok('sweep: it leaves from the account the newsletter came to', su.length === 1 && su[0].account === 'gmail_work', JSON.stringify(su.map((t) => t.account)) + ' with ' + (await sp.textContent('#subject')) + ' open');
+  await sc.close();
+
   await b.close();
   console.log(results.join('\n'));
   console.log(results.filter((x) => x.startsWith('PASS')).length + '/' + results.length + ' passed');

@@ -33,7 +33,16 @@ module.exports = function fake() {
   // Tests: window.__newer[threadId] = messageId makes a new message arrive on that thread: the list shows it as the
   // newest and get_thread returns it at the end.
   const summ = (id) => { const t = T[id]; const m = t.messages[t.messages.length - 1]; const nw = (window.__newer || {})[id]; return { id, messageCount: t.messages.length + (nw ? 1 : 0), messages: [{ id: nw || m.id, sender: m.sender, subject: m.subject, toRecipients: m.toRecipients, threadId: id }] }; };
+  // Tests: window.__sentFlood = N puts N threads you sent in the last two days ahead of the older sent mail, and a
+  // search of sent mail then answers before:YYYY/MM/DD (local midnight), so the Waiting tab can page back past them.
+  const sentFlood = (q) => {
+    const ids = Array.from({ length: window.__sentFlood }, (_, k) => 'r' + k);
+    ids.forEach((id, k) => { T[id] = T[id] || mine(id, 'Robin Vale <robin' + k + '@clients.example>', 'Quote ' + (k + 1), 'Hi Robin, the quote you asked for is attached. Alex', (1 + k * 0.75) * H); });
+    const b = /before:(\d{4})\/(\d\d)\/(\d\d)/.exec(q); const cut = b ? new Date(+b[1], +b[2] - 1, +b[3]).getTime() : Infinity;
+    return { threads: ids.concat(['w1', 's1']).filter((id) => Date.parse(T[id].messages[T[id].messages.length - 1].date) < cut).map(summ) };
+  };
   const search = (q) => {
+    if (window.__sentFlood && /in:sent newer_than:/.test(q) && q !== 'in:sent newer_than:180d') return sentFlood(q);
     if (/before:/.test(q)) return {};
     if (q === 'in:sent newer_than:180d') return { threads: ['s1', 's2', 's3', 'w1'].map(summ) };
     if (/^in:sent to:/.test(q)) return { threads: [summ('s3')] };

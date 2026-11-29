@@ -143,7 +143,7 @@ Guide: [following-up.md](following-up.md).
 
 ![The Waiting tab: sent mail nobody has answered, oldest first](images/waiting.webp)
 
-**Waiting.** A tab listing sent emails where you had the last word and nobody has answered after N days (3 by default; change it above the list while the Waiting tab is open). Oldest is listed first, with a *waiting 6d* tag. It checks your 50 most recent sent threads from the last 30 days, or four times the day setting if that's longer.
+**Waiting.** A tab listing sent emails where you had the last word and nobody has answered after N days (3 by default; change it above the list while the Waiting tab is open). Oldest is listed first, with a *waiting 6d* tag. It checks your 50 most recent sent threads from the last 30 days, or four times the day setting if that's longer. Threads you sent inside the wait don't count toward the 50, so a busy few days can't hide older mail (it looks back up to four pages, about 200 threads).
 - Open one and press **Nudge** for a short, friendly follow-up.
 - Sending goes to the people you wrote to, threaded under your last message.
 - **3 options** gives a nudge, a shorter nudge, and a graceful "happy to drop this."

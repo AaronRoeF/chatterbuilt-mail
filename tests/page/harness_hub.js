@@ -46,6 +46,9 @@ const fake = () => {
         if (tool === 'list_drafts') return P(DRAFTS);
         if (tool === 'list_labels') return P({ labels: labels });
         if (tool === 'create_label') { const l = { labelId: 'L' + (labels.length + 10), name: input.displayName, labelType: 'USER' }; labels.push(l); return P(l); }
+        // window.__holdSend: a send waits here until the test calls window.__sendGo(), so the test decides how long the
+        // reply is "still sending" and can open another thread meanwhile
+        if (window.__holdSend && (tool === 'reply' || tool === 'send_message')) await new Promise((r) => { window.__sendGo = r; });
         return P({ id: 'ok' });
       }
       if (server === 'Fireflies') return P(FIREFLIES);
@@ -178,6 +181,7 @@ const fake = () => {
   ok('reply carries the attachment (base64)', !!rep && rep.input.attachments && rep.input.attachments[0].filename === 'ad-copy.txt' && rep.input.attachments[0].content === Buffer.from('Our ad copy').toString('base64'));
   ok('old Gmail draft deleted after send', sc.some((c) => c.tool === 'delete_draft' && c.input.draftId === 'r7945232869793118455'));
   ok('remind-me label created and applied', sc.some((c) => c.tool === 'create_label' && /^CB\/Remind\/\d{4}-\d{2}-\d{2}$/.test(c.input.displayName)) && sc.some((c) => c.tool === 'label_thread' && c.input.threadId === '1a1825d9959a8e72'));
+  ok('Remind me unticks itself once the reply has gone', !(await pg.isChecked('#remindChk')));
 
   // Route on Priya thread
   await closeToast(); await clear();
@@ -236,6 +240,40 @@ const fake = () => {
   ok('phone: context renders inline (no side panel)', !(await mp.isVisible('#side')) && (await mp.textContent('#ctxBox')).includes('registration list'));
   ok('phone: More context button in the inline card', await mp.isVisible('#ctxBox [data-ctx="more"]'));
   await mp.screenshot({ path: path.join(OUT, '23-phone-context.png') });
+
+  // Open another thread while a reply is still sending: the reminder and the draft clean-up belong to the thread the
+  // reply went to, and the thread now open keeps its reply box.
+  const rc2 = await b.newContext({ viewport: { width: 1360, height: 900 } });
+  const rp = await rc2.newPage(); rp.on('pageerror', (e) => errs.push('send-race pageerror: ' + e.message));
+  await rp.addInitScript(fake); await rp.goto('file://' + page); await rp.waitForTimeout(1200);
+  const unfold = () => rp.evaluate(() => { const c = document.getElementById('compose'); if (c.classList.contains('folded')) document.getElementById('composeTog').click(); });
+  await rp.click('.thread[data-id="1a1825d9959a8e72"]'); await rp.waitForTimeout(900); await unfold();
+  await rp.click('#dLoad'); await rp.click('label:has(#remindChk)');
+  await rp.click('#sendBtn'); await rp.waitForTimeout(400);
+  await rp.evaluate(() => { window.__calls = []; window.__holdSend = true; }); await rp.click('#confirmSend');
+  await rp.waitForFunction(() => typeof window.__sendGo === 'function'); // the reply has left the page and is held
+  await rp.click('.thread[data-id="1a18f3d582c64d06"]');
+  await rp.waitForFunction(() => document.getElementById('subject').textContent.includes('Lunch & Learn') && !document.getElementById('compose').hidden); await unfold();
+  await rp.fill('#body', 'Half a reply to Riley');
+  // Remind me belongs to the reply you're writing: the thread just opened starts unticked, and its own tick is its own
+  const inherited = await rp.isChecked('#remindChk'); if (!inherited) await rp.click('label:has(#remindChk)');
+  ok('the thread opened meanwhile doesn\'t inherit the first thread\'s Remind me', !inherited);
+  ok('another thread opens while the reply is still sending', (await rp.textContent('#subject')).includes('Lunch & Learn') && !(await rp.evaluate(() => window.__calls)).some((c) => c.tool === 'label_thread' || c.tool === 'delete_draft'));
+  // Let the reply land, then wait for what follows it rather than for a length of time: the draft clean-up, the
+  // reminder, the "Sent" toast, the Send button coming back, and the list refresh.
+  const before = (await rp.evaluate(() => window.__calls)).length; await rp.evaluate(() => window.__sendGo());
+  await rp.waitForFunction((n) => { const c = window.__calls; return c.some((x) => x.tool === 'delete_draft') && c.some((x) => x.tool === 'label_thread') && c.slice(n).some((x) => x.tool === 'search_threads') && !document.getElementById('sendBtn').disabled && [...document.querySelectorAll('.toast')].some((t) => /^Sent/.test(t.textContent)); }, before, { timeout: 15000 }).catch(() => {});
+  const sr = await rp.evaluate(() => window.__calls);
+  ok('the reply went to the thread it was written on', sr.filter((c) => c.tool === 'reply').length === 1 && sr.find((c) => c.tool === 'reply').input.messageId === 'h2', JSON.stringify(sr.filter((c) => c.tool === 'reply').map((c) => c.input.messageId)));
+  ok('its loaded Gmail draft is still deleted', sr.some((c) => c.tool === 'delete_draft' && c.input.draftId === 'r7945232869793118455'), sr.filter((c) => c.tool === 'delete_draft').length + ' delete_draft calls');
+  const lt = sr.filter((c) => c.tool === 'label_thread').map((c) => c.input.threadId);
+  ok('the reminder lands on that thread, not the one now open', lt.length === 1 && lt[0] === '1a1825d9959a8e72', JSON.stringify(lt));
+  ok('the thread now open keeps its reply box', (await rp.inputValue('#body')) === 'Half a reply to Riley' && (await rp.textContent('#subject')).includes('Lunch & Learn'), JSON.stringify(await rp.inputValue('#body')));
+  ok('Remind me ticked on the thread now open stays ticked when the first reply lands', await rp.isChecked('#remindChk'));
+  await rp.click('#subject'); await rp.keyboard.press('j');
+  await rp.waitForFunction(() => document.getElementById('subject').textContent.includes('Newsletter ad swap'), null, { timeout: 10000 }).catch(() => {});
+  ok('moving on with j starts the next thread unticked too', (await rp.textContent('#subject')).includes('Newsletter ad swap') && !(await rp.isChecked('#remindChk')), await rp.textContent('#subject'));
+  await rc2.close();
 
   console.log(results.join('\n'));
   console.log('ERRORS:', errs.length ? '\n' + errs.join('\n') : 'none');

@@ -12,7 +12,7 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
   const pg = await ctx.newPage(); pg.on('pageerror', (e) => errs.push(e.message));
   await pg.addInitScript(fake);
-  await pg.addInitScript(() => { const u = window.claude.use; window.__prompts = []; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { window.__prompts.push(typeof inp === 'string' ? inp : JSON.stringify(inp)); return x(inp, o); }; Object.assign(f, x); return f; }; });
+  const tap = () => { const u = window.claude.use; window.__prompts = []; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { window.__prompts.push(typeof inp === 'string' ? inp : JSON.stringify(inp)); return x(inp, o); }; Object.assign(f, x); return f; }; }; await pg.addInitScript(tap);
   await pg.goto('file://' + page); await pg.waitForTimeout(2200);
   const calls = () => pg.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail').map((c) => ({ tool: c.tool, input: c.input })));
   const writes = async () => (await calls()).filter((c) => /label_thread|unlabel_thread|create|send|reply|forward|trash/.test(c.tool));
@@ -83,6 +83,99 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   await clear(); await pg.click('.toast [data-undo]'); await pg.waitForTimeout(1200);
   w = await writes();
   ok('Undo puts both back in the inbox', ['t5', 't7'].every((id) => w.some((c) => c.tool === 'label_thread' && c.input.threadId === id && c.input.labelIds.includes('INBOX'))), JSON.stringify(w));
+  // Pre-draft writes each thread's options from that thread's own context. Dana's thread is open with a brief and web
+  // context; Priya's has neither, and her options must not be written from Dana's.
+  const c2 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p2 = await c2.newPage(); p2.on('pageerror', (e) => errs.push(e.message));
+  await p2.addInitScript(fake); await p2.addInitScript(tap); await p2.goto('file://' + page); await p2.waitForTimeout(2200);
+  await p2.click('.thread[data-id="t1"]'); await p2.waitForTimeout(2600);
+  await p2.click('[data-ctx="more"]'); await p2.waitForTimeout(2600);
+  await p2.evaluate(() => { const c = document.getElementById('compose'); if (c.classList.contains('folded')) document.getElementById('composeTog').click(); }); await p2.click('label:has(#webChk)');
+  await p2.click('#triageBtn'); await p2.waitForTimeout(1600); await p2.click('#list [data-bulk="predraft"]');
+  await p2.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /^Pre-drafted \d/.test(t.textContent)), null, { timeout: 30000 }).catch(() => {});
+  const pd = (await p2.evaluate(() => window.__prompts)).filter((p) => p.includes('put the replies inside the JSON'));
+  const forDana = pd.find((p) => p.includes('From: Dana Ruiz')) || '', forPriya = pd.find((p) => p.includes('From: Priya Shah')) || '';
+  ok('Pre-draft uses the open thread\'s brief and web context for that thread', forDana.includes('other systems say') && forDana.includes('sponsor deck') && forDana.includes('Public web information'), forDana.slice(0, 120));
+  ok('a thread with no brief isn\'t drafted from the open thread\'s', !!forPriya && !forPriya.includes('other systems say') && !forPriya.includes('sponsor deck'), (/other systems say[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
+  ok('or from the open thread\'s web context', !!forPriya && !forPriya.includes('Public web information'), (/Public web information[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
+  await c2.close();
+  // A verdict is for the thread as Triage read it. A newer message on a skip or read thread takes it out of its group,
+  // so Clear and Mark read can't act on mail Triage never saw, and its tidy-up leaves Review.
+  const c3 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p3 = await c3.newPage(); p3.on('pageerror', (e) => errs.push(e.message));
+  await p3.addInitScript(fake); await p3.addInitScript(tap); await p3.goto('file://' + page); await p3.waitForTimeout(2200);
+  await p3.click('#triageBtn'); await p3.waitForTimeout(1600);
+  const heads3 = () => p3.$$eval('#list .lsec', (x) => x.map((e) => e.textContent.trim()));
+  const under = (h) => p3.evaluate((h) => { const s = [...document.querySelectorAll('#list .lsec')].find((e) => e.textContent.startsWith(h)); const ids = []; let e = s && s.nextElementSibling; while (e && e.classList.contains('thread')) { ids.push(e.dataset.id); e = e.nextElementSibling; } return ids.sort().join(','); }, h);
+  ok('triaged: t8 is FYI, t6 is Worth reading, 3 tidy-ups in Review', (await under('FYI')) === 't4,t5,t7,t8' && (await under('Worth reading')) === 't6' && (await p3.textContent('#reviewCount')) === '3', (await heads3()).join(' | '));
+  await p3.evaluate(() => { window.__newer = { t8: 'mt8b', t6: 'mt6b' }; document.querySelectorAll('.toast').forEach((t) => t.remove()); });
+  await p3.click('#refreshBtn'); await p3.waitForTimeout(1500);
+  ok('new mail on a skip thread takes it out of FYI', (await under('FYI')) === 't4,t5,t7', (await heads3()).join(' | '));
+  ok('new mail on a read thread takes it out of Worth reading', (await under('Worth reading')) === '', await under('Worth reading'));
+  ok('both go back to Not sorted yet, with no next step', (await under('Not sorted yet')) === 't6,t8' && !(await p3.$('.thread[data-id="t8"] .nxgo')) && !(await p3.$('.thread[data-id="t6"] .nxgo')), await under('Not sorted yet'));
+  ok('the stale tidy-up leaves Review', (await p3.textContent('#reviewCount')) === '2', await p3.textContent('#reviewCount'));
+  ok('the row shows the new message, not the one before it', (await p3.textContent('[data-prev="t8"]')).includes('A newer message'), await p3.textContent('[data-prev="t8"]'));
+  await p3.evaluate(() => { window.__calls = []; }); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(200); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(1500);
+  const w3 = (await p3.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId)));
+  ok('Clear leaves the thread with new mail in the inbox', w3.some((x) => x === 'unlabel_thread t5') && !w3.some((x) => / t8$| t6$/.test(x)), w3.join(', '));
+  await p3.evaluate(() => { window.__prompts = []; }); await p3.click('#triageBtn'); await p3.waitForTimeout(1600);
+  const row8 = (/\{"id":"t8"[^}]*\}/.exec(await p3.evaluate(() => window.__prompts.find((p) => p.includes('You triage their inbox')) || '')) || [''])[0];
+  ok('Triage again is given the new message to read', row8.includes('A newer message'), row8.slice(0, 220));
+  await c3.close();
+  // A rule's suggestion is for the thread as the rule read it, whether or not Triage ever ran. Both Stripe receipts match
+  // a rule when the list loads; a newer message on one of them takes its suggestion out of Review.
+  const c4 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p4 = await c4.newPage(); p4.on('pageerror', (e) => errs.push(e.message));
+  const stripeRule = () => { try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r1', text: 'Receipts from Stripe', from: 'receipts@stripe.example', op: 'archive' }])); } catch (e) {} };
+  await p4.addInitScript(fake); await p4.addInitScript(stripeRule);
+  await p4.goto('file://' + page); await p4.waitForTimeout(2600);
+  ok('rules queue both receipts in Review, with no Triage run', (await p4.textContent('#reviewCount')) === '2' && !(await p4.$('#list .lsec')), await p4.textContent('#reviewCount'));
+  await p4.evaluate(() => { window.__newer = { t4: 'mt4b' }; document.querySelectorAll('.toast').forEach((t) => t.remove()); });
+  await p4.click('#refreshBtn'); await p4.waitForTimeout(1500);
+  ok('new mail on a thread takes its rule suggestion out of Review', (await p4.textContent('#reviewCount')) === '1', await p4.textContent('#reviewCount'));
+  await p4.click('#toolsBtn'); await p4.click('#reviewBtn'); await p4.waitForTimeout(200);
+  await p4.evaluate(() => { window.__calls = []; }); await p4.click('#rvApply'); await p4.waitForTimeout(900);
+  const w4 = await p4.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId));
+  ok('Apply archives the receipt the rule read, not the thread with new mail', w4.join(', ') === 'unlabel_thread t7', w4.join(', '));
+  await c4.close();
+  // And when new mail lands while a plain-words rule is still with the model: its answer is about the older thread, so
+  // it never reaches Review. (The model's reply is held here until the list has refreshed.)
+  const c5 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p5 = await c5.newPage(); p5.on('pageerror', (e) => errs.push(e.message));
+  await p5.addInitScript(fake); await p5.addInitScript(() => {
+    try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r2', text: 'Newsletters', op: 'archive' }])); } catch (e) {}
+    const u = window.claude.use; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { if (!String(inp).includes('email rules. Reply with JSON')) return x(inp, o); await new Promise((r) => { window.__rulesGo = r; }); return { text: JSON.stringify([{ id: 't5', rule: 'r2', why: 'newsletter' }]) }; }; Object.assign(f, x); return f; };
+  });
+  await p5.goto('file://' + page); await p5.waitForTimeout(2600);
+  const held = await p5.evaluate(() => typeof window.__rulesGo === 'function');
+  await p5.evaluate(() => { window.__newer = { t5: 'mt5b' }; }); await p5.click('#refreshBtn'); await p5.waitForTimeout(1500);
+  await p5.evaluate(() => window.__rulesGo && window.__rulesGo()); await p5.waitForTimeout(600);
+  ok('a rule answer that arrives after new mail on its thread is not queued', held && (await p5.textContent('#reviewCount')) === '0', 'rule check held: ' + held + ', Review: ' + (await p5.textContent('#reviewCount')));
+  await c5.close();
+  // Review open while the list updates. The suggestion for t4 is ticked, t7's is unticked, then t4 gets new mail and
+  // its suggestion is dropped: its row leaves the open list, and Apply goes by thread, not by place in the queue.
+  // (Refresh is pressed from script because the modal covers it. A reply that finishes sending updates the list too.)
+  const c6 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p6 = await c6.newPage(); p6.on('pageerror', (e) => errs.push(e.message));
+  await p6.addInitScript(fake); await p6.addInitScript(stripeRule); await p6.goto('file://' + page); await p6.waitForTimeout(2600);
+  await p6.click('#toolsBtn'); await p6.click('#reviewBtn'); await p6.waitForTimeout(200);
+  await (await p6.$$('[data-rv]'))[1].uncheck();
+  await p6.evaluate(() => { window.__newer = { t4: 'mt4b' }; window.__calls = []; document.getElementById('refreshBtn').click(); }); await p6.waitForTimeout(1500);
+  const rv6 = await p6.$$eval('[data-rv]', (x) => x.map((c) => c.checked));
+  ok('a suggestion dropped while Review is open leaves the open list', rv6.length === 1 && rv6[0] === false && (await p6.textContent('#modalTitle')) === 'Review (1)', JSON.stringify(rv6) + ' ' + (await p6.textContent('#modalTitle')));
+  await p6.click('#rvApply'); await p6.waitForTimeout(900);
+  const w6 = await p6.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId));
+  ok('Apply leaves the suggestion that was unticked alone', w6.length === 0 && (await p6.textContent('#reviewCount')) === '1', w6.join(', ') + ' | Review: ' + (await p6.textContent('#reviewCount')));
+  await c6.close();
+  // A preview that was being fetched when new mail arrived answers late, with the older message: it must not replace
+  // the newer preview. (The first read of t5 is held here until the list has refreshed.)
+  const c7 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p7 = await c7.newPage(); p7.on('pageerror', (e) => errs.push(e.message));
+  await p7.addInitScript(fake); await p7.addInitScript(() => {
+    const u = window.claude.use; let held = false;
+    window.claude.use = async (n) => { const x = await u(n); if (n !== 'mcp') return x; return Object.assign({}, x, { async callTool(s, t, i, o) { const r = await x.callTool(s, t, i, o); if (t === 'get_thread' && i.threadId === 't5' && !held) { held = true; await new Promise((go) => { window.__prevGo = go; }); } return r; } }); };
+  });
+  await p7.goto('file://' + page); await p7.waitForTimeout(2600);
+  const held7 = await p7.evaluate(() => typeof window.__prevGo === 'function');
+  await p7.evaluate(() => { window.__newer = { t5: 'mt5b' }; }); await p7.click('#refreshBtn'); await p7.waitForTimeout(1500);
+  const fresh7 = await p7.textContent('[data-prev="t5"]');
+  await p7.evaluate(() => window.__prevGo && window.__prevGo()); await p7.waitForTimeout(500);
+  ok('a late answer for the older message does not replace the newer preview', held7 && fresh7.includes('A newer message') && (await p7.textContent('[data-prev="t5"]')).includes('A newer message'), 'held: ' + held7 + ' | after refresh: ' + fresh7.slice(0, 40) + ' | after the late answer: ' + (await p7.textContent('[data-prev="t5"]')).slice(0, 40));
+  await c7.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
   if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;

@@ -54,11 +54,12 @@ const countBriefs = () => { const orig = window.claude.use; window.__briefs = 0;
   ok('after a reload, a thread opens from its kept copy', (await gets(pg, first[1])) === 0 && s.msgs > 0);
   ok('…and its context brief comes back without asking your systems again', (await meetings(pg)) === 0 && (await pg.evaluate(() => window.__briefs)) === 0 && /From your systems/i.test(ct), ct.slice(0, 100).replace(/\n/g, ' | '));
 
-  // new mail: once the list shows a newer message, the copy gives way
+  // new mail: once the list shows a newer message, the copy gives way. The fetch is counted from the refresh: the
+  // row's preview is fetched again as soon as the list shows the newer message, and opening the thread uses that copy.
   await pg.evaluate((id) => { window.__newer = { [id]: 'mNEW-a' }; }, first[3]);
   await pg.click('.back').catch(() => {}); await pg.waitForTimeout(300);
-  await pg.evaluate(() => document.getElementById('refreshBtn').click()); await pg.waitForTimeout(1500);
-  await clear(pg); await openRow(pg, first[3], 1400);
+  await clear(pg); await pg.evaluate(() => document.getElementById('refreshBtn').click()); await pg.waitForTimeout(1500);
+  await openRow(pg, first[3], 1400);
   s = await shown(pg);
   ok('a thread with a newer message than its copy is fetched again', (await gets(pg, first[3])) === 1 && s.mids.split(',').includes('mNEW-a'), s.mids);
   await pg.close();

@@ -59,6 +59,8 @@ On a thread where you had the last word, the three are follow-ups instead: **Fri
 
 **Tools → Pre-draft** writes the three options for up to eight threads marked *reply*, two at a time, so they're ready when you open each one. It runs Triage first if you haven't. Threads get a **drafted** tag. Nothing is saved to Gmail or sent.
 
+Each thread's options use that thread's own context brief when it already has one (you opened it, or it was loaded ahead). Pre-draft doesn't run the lookups itself, and it never uses another thread's brief.
+
 ![The list after Pre-draft: Dana, Lee and Priya each tagged DRAFTED](images/predraft.webp)
 
 For drafts that land in Gmail before you even open the app, use the [morning run](morning-run.md).
@@ -127,6 +129,7 @@ With the Gmail connector there's one account and no aliases to pick, so the menu
   ![Cc and Bcc above the reply: two people added, with suggestions from the address book](images/cc-bcc.webp)
 - **Remind me in N days:** if nobody answers by then, the thread comes back to your inbox. See [following-up.md](following-up.md).
 - **Drafts waiting in Gmail:** when a thread already has a Gmail draft, a banner offers **Load it**. Sending then replaces that draft, so you don't end up with a stray copy.
+- **While a reply is sending:** you can open another thread. The reminder and the removal of the loaded draft still go to the thread you replied on, and the thread you opened keeps whatever is in its reply box, its own **Remind me** tick included.
 - **Send** always asks you to confirm.
 
 ## What it touches

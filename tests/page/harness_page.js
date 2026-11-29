@@ -1,5 +1,6 @@
 // Paging against a fake Gmail that behaves like the real connector: no nextPageToken, pageSize honored,
-// before:YYYY/MM/DD exclusive at local midnight, newest first. usage: node harness_page.js <built.html> <outdir>
+// before:YYYY/MM/DD exclusive at local midnight, newest first. The Waiting tab pages through sent mail the same way.
+// usage: node harness_page.js <built.html> <outdir>
 const { chromium } = require('playwright');
 const fs = require('fs'); const path = require('path');
 const [, , SRC, OUT] = process.argv; fs.mkdirSync(OUT, { recursive: true });
@@ -12,9 +13,13 @@ const fake = (spec) => {
   const T = []; let n = 0;
   spec.perDay.forEach((count, d) => { for (let k = 0; k < count; k++) { n++; T.push({ id: 'p' + String(n).padStart(3, '0'), ms: base.getTime() - d * day - k * 60e3 }); } });
   T.sort((a, b) => b.ms - a.ms);
+  // spec.sent[i] threads you (spec.me) sent on day i back from today, none of them answered: the Waiting tab's mail.
+  // The newest spec.notes of them went to nobody but yourself.
+  const S = []; (spec.sent || []).forEach((count, d) => { for (let k = 0; k < count; k++) S.push({ id: 's' + String(S.length + 1).padStart(3, '0'), ms: base.getTime() - d * day - k * 60e3, sent: true, note: S.length < (spec.notes || 0) }); });
   window.__calls = [];
-  const thread = (t) => ({ id: t.id, messageCount: 1, messages: [{ id: 'm' + t.id, sender: 'Sender ' + t.id + ' <s' + t.id + '@example.com>', toRecipients: ['me@example.com'], subject: 'Subject ' + t.id, date: new Date(t.ms).toISOString(), labelIds: ['INBOX'], plaintextBody: 'Body ' + t.id }] });
-  const summ = (t) => ({ id: t.id, messageCount: 1, messages: [{ id: 'm' + t.id, sender: 'Sender ' + t.id + ' <s' + t.id + '@example.com>', toRecipients: ['me@example.com'], subject: 'Subject ' + t.id }] });
+  const who = (t) => (t.sent ? { sender: spec.me, toRecipients: [t.note ? spec.me : 'pat@example.com'] } : { sender: 'Sender ' + t.id + ' <s' + t.id + '@example.com>', toRecipients: ['me@example.com'] });
+  const thread = (t) => ({ id: t.id, messageCount: 1, messages: [Object.assign({ id: 'm' + t.id, subject: 'Subject ' + t.id, date: new Date(t.ms).toISOString(), labelIds: [t.sent ? 'SENT' : 'INBOX'], plaintextBody: 'Body ' + t.id }, who(t))] });
+  const summ = (t) => ({ id: t.id, messageCount: 1, messages: [Object.assign({ id: 'm' + t.id, subject: 'Subject ' + t.id }, who(t))] });
   const mcp = {
     async listTools() { return { servers: ['Gmail'].map((s) => ({ server: s, authStatus: 'ok' })) }; },
     async invalidate() {},
@@ -23,15 +28,14 @@ const fake = (spec) => {
       await new Promise((r) => setTimeout(r, 10));
       const P = (x) => ({ payload: x });
       if (tool === 'search_threads') {
-        const q = input.query || ''; let ts = T.slice();
+        const q = input.query || ''; let ts = (/in:sent/.test(q) ? S : T).slice();
         const m = q.match(/before:(\d{4})\/(\d{2})\/(\d{2})/);
         if (m) { const cut = new Date(+m[1], +m[2] - 1, +m[3]).getTime(); ts = ts.filter((t) => t.ms < cut); }
-        if (/in:sent/.test(q)) ts = [];
         const size = Math.min(input.pageSize || 20, 50);
         const out = ts.slice(0, size).map((t) => (input.view === 'THREAD_VIEW_IDS_ONLY' ? { id: t.id } : summ(t)));
         return P(out.length ? { resultCountEstimate: String(ts.length), threads: out } : {});
       }
-      if (tool === 'get_thread') { const t = T.find((x) => x.id === input.threadId); return P(thread(t)); }
+      if (tool === 'get_thread') { const t = T.concat(S).find((x) => x.id === input.threadId); return P(thread(t)); }
       if (tool === 'list_labels') return P({ labels: [] });
       if (tool === 'list_drafts') return P({ drafts: [] });
       return P({ ok: true });
@@ -103,6 +107,28 @@ const fake = (spec) => {
   await mp.screenshot({ path: path.join(OUT, 'p2-phone-end.png') });
   const all = await ids(mp);
   ok('phone: reaches all 60 with no duplicates', all.length === 60 && new Set(all).size === 60, all.length);
+
+  // 5) Waiting: 60 threads sent in the last two days fill the first page of sent mail (50), and two sent five days ago
+  // have had no answer. Mail sent inside the wait (3 days) can't be waiting yet, so it mustn't use up the 50.
+  const me = (fs.readFileSync(SRC, 'utf8').match(/ownEmail:\s*"([^"]+)"/) || [])[1];
+  const wp = await open({ perDay: [3], sent: [30, 30, 0, 0, 0, 2], me: me }, { width: 1360, height: 900 });
+  await wp.click('.chip[data-key="waiting"]');
+  for (let i = 0; i < 100 && !/waiting/.test(await wp.textContent('#countText')); i++) await wp.waitForTimeout(100);
+  a = await ids(wp);
+  ok('Waiting looks past 60 threads sent inside the wait', a.slice().sort().join(',') === 's061,s062', a.join(',') + ' | ' + (await wp.textContent('#countText')).trim() + ' | ' + (await wp.textContent('#list')).trim().slice(0, 40));
+  const wq = (await wp.evaluate(() => window.__calls)).filter((c) => c.tool === 'search_threads' && /in:sent/.test(c.input.query)).map((c) => c.input.query);
+  ok('older sent mail searched with before:, the way the list pages', wq.length === 2 && /^in:sent newer_than:\d+d$/.test(wq[0]) && /^\(in:sent newer_than:\d+d\) before:\d{4}\/\d{2}\/\d{2}$/.test(wq[1]), wq.join(' | '));
+  // the same when the 60 recent ones are notes to yourself: nobody to wait on, and still too recent to use up the 50
+  const ws = await open({ perDay: [3], sent: [30, 30, 0, 0, 0, 2], notes: 60, me: me }, { width: 1360, height: 900 });
+  await ws.click('.chip[data-key="waiting"]');
+  for (let i = 0; i < 100 && !/waiting/.test(await ws.textContent('#countText')); i++) await ws.waitForTimeout(100);
+  a = await ids(ws);
+  ok('Waiting looks past 60 recent notes to yourself', a.slice().sort().join(',') === 's061,s062', a.join(',') + ' | ' + (await ws.textContent('#countText')).trim());
+  // a normal month of sent mail still takes one search
+  const wn = await open({ perDay: [3], sent: [2, 1, 0, 0, 3, 2], me: me }, { width: 1360, height: 900 });
+  await wn.click('.chip[data-key="waiting"]');
+  for (let i = 0; i < 100 && !/waiting/.test(await wn.textContent('#countText')); i++) await wn.waitForTimeout(100);
+  ok('Waiting with under a page of sent mail: one search, same answer', (await wn.evaluate(() => window.__calls)).filter((c) => c.tool === 'search_threads' && /in:sent/.test(c.input.query)).length === 1 && (await wn.textContent('#countText')).trim() === '5 waiting · 8 sent threads checked', (await wn.textContent('#countText')).trim());
 
   console.log(results.join('\n'));
   console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'ERRORS: none');

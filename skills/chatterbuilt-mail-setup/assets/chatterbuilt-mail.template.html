@@ -2076,6 +2076,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         const id = todo[i++];
         try {
           const hit = await tcGet(id, false); const p = hit ? hit.t : await fetchThread(id, { full: cacheOn() && fmtOn() });
+          if (run !== state.previewRun) return; // the list has updated since this was asked for: the newer pass fetches it again
           state.preview[id] = makePreview(p);
           const ms = (p && p.messages) || []; const last = ms[ms.length - 1]; const t = state.threads.find((x) => x.id === id); const sm = t && t.messages && t.messages[0];
           if (sm && last) {
@@ -2084,7 +2085,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
             const row = list.querySelector('.thread[data-id="' + CSS.escape(id) + '"]');
             if (row) { const w = row.querySelector(".when"); if (w && !w.textContent) w.textContent = fmtDate(sm.date); row.classList.toggle("unread", sm.labelIds.includes("UNREAD")); }
           }
-        } catch (e) { state.preview[id] = ""; if (e && (e.code === "needs_reauth" || e.code === "rate_limited")) { i = todo.length; } }
+        } catch (e) { if (run !== state.previewRun) return; state.preview[id] = ""; if (e && (e.code === "needs_reauth" || e.code === "rate_limited")) { i = todo.length; } }
         const el = list.querySelector('[data-prev="' + id + '"]');
         if (el) { el.textContent = state.preview[id] || "(no text)"; el.classList.remove("pending"); }
       }
@@ -2153,7 +2154,9 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (soft) { const keepOld = (state.pages || 1) > 1, oldTok = state.nextToken0; const m = mergeFresh(state.threads, threads, !more || !keepOld); threads = m.threads; if (m.kept) { more = true; if (oldTok) state.nextToken = oldTok; } else state.pages = 1; }
       else if (!append) state.pages = 1;
       if (append) state.pages = (state.pages || 1) + 1;
-      state.threads = append ? state.threads.concat(threads) : threads;
+      // A preview is of a thread's newest message: when the list brings a newer one, the old preview goes and is fetched again.
+      threads.forEach((t) => { const o = state.threads.find((x) => x.id === t.id); if (o && lastId(o) !== lastId(t)) delete state.preview[t.id]; });
+      state.threads = append ? state.threads.concat(threads) : threads; dropStaleTriage();
       state.hasMore = !!more; if (append || !soft || (state.pages || 1) === 1) state.nextToken0 = state.nextToken;
       $("moreBtn").hidden = !state.hasMore;
       $("countText").textContent = state.threads.length + (state.estimate ? " of ~" + Math.max(state.estimate, state.threads.length) : "");
@@ -2385,7 +2388,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         + '</article>';
     }).join("");
     compose.hidden = false; $("desk").scrollTop = 0; setCompose(ls.get("cm.composeOpen") === "1", false); updateToLine();
-    $("body").value = ""; $("composeNote").textContent = ""; $("confirmBox").hidden = true; $("custom").value = ""; resetSigRow(); resetFrom(); resetThen();
+    // The reply box starts clean each time a thread is shown. Remind me with it: a tick is for one reply on one thread.
+    $("body").value = ""; $("composeNote").textContent = ""; $("confirmBox").hidden = true; $("custom").value = ""; resetSigRow(); resetFrom(); resetThen(); $("remindChk").checked = false;
     $("nudgeBtn").hidden = !isOwn(last);
     renderVariants(true);
     state.loadedDraftId = null; state.attachments = []; renderAtt();
@@ -2704,10 +2708,19 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       box.innerHTML = '<div class="lbl">Summary</div>' + esc(text);
     } catch (e) { box.innerHTML = '<div class="lbl">Summary</div>' + esc(mcpCopy(e, aiLabel()) || "Stopped."); }
   }
+  // A verdict is for the thread as Triage read it, and a Review suggestion for the thread as Triage or a rule read it:
+  // each keeps the newest message it saw (sig). One whose thread shows a newer message since is dropped, so Clear,
+  // Mark read and Review can't act on mail nothing has read.
+  const propStale = (p) => { const t = state.threads.find((x) => x.id === p.threadId); return !!t && p.sig !== lastId(t); };
+  function dropStaleTriage() {
+    const old = state.threads.filter((t) => state.triage[t.id] && state.triage[t.id].sig !== lastId(t)).map((t) => t.id);
+    old.forEach((id) => { delete state.triage[id]; }); dropProposals(old.concat(state.queue.filter(propStale).map((p) => p.threadId)));
+  }
   async function triage() {
     if (!state.threads.length) return;
     const btn = $("triageBtn"); btn.disabled = true; btn.textContent = "Triaging…";
     const rows = state.threads.slice(0, 40).map((t) => { const m = (t.messages && t.messages[0]) || {}; return { id: t.id, from: m.sender || "", subject: m.subject || "", preview: (state.preview[t.id] || decodeEnt(m.snippet) || "").slice(0, 120), msgs: t.messageCount || 1 }; });
+    const sigs = new Map(state.threads.slice(0, 40).map((t) => [String(t.id), lastId(t)]));
     const wantActs = featOn("review") && state.mode !== "waiting";
     const opts = nextOpts();
     let folders = [];
@@ -2735,7 +2748,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       const out = parseJsonArray(text);
       if (!out) throw { code: "tool_error", message: "the model didn't return a JSON list" };
       state.triage = {};
-      out.forEach((r) => { if (!r || !r.id) return; const pr = ["reply", "read", "skip"].includes(r.priority) ? r.priority : "read"; state.triage[String(r.id)] = { priority: pr, why: String(r.why || ""), next: cleanNext(r, pr) }; });
+      out.forEach((r) => { if (!r || !r.id) return; const pr = ["reply", "read", "skip"].includes(r.priority) ? r.priority : "read"; state.triage[String(r.id)] = { priority: pr, why: String(r.why || ""), next: cleanNext(r, pr), sig: sigs.get(String(r.id)) }; });
+      dropStaleTriage();
       let nprops = 0;
       if (wantActs) {
         const props = [];
@@ -2773,7 +2787,12 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     if (n.do === "task") renderList();
     rowAction(id, n.do, el);
   }
-  function dropProposals(ids) { const s = new Set(ids); const before = state.queue.length; state.queue = state.queue.filter((p) => !s.has(p.threadId)); if (state.queue.length !== before) updateReviewBadge(); }
+  // Review may be open when a suggestion is dropped: its row goes too, so the list shows only what Apply can act on.
+  function dropProposals(ids) {
+    const s = new Set(ids); const before = state.queue.length; state.queue = state.queue.filter((p) => !s.has(p.threadId)); if (state.queue.length === before) return;
+    updateReviewBadge(); const rows = [...document.querySelectorAll("[data-rv]")].filter((c) => s.has(c.dataset.rv)); rows.forEach((c) => c.closest(".mitem").remove());
+    if (rows.length) $("modalTitle").textContent = "Review (" + document.querySelectorAll("[data-rv]").length + ")";
+  }
   function dismissNext(id) {
     const tri = state.triage[id]; const n = tri && tri.next; if (!n) return;
     const t = state.threads.find((x) => x.id === id); const m = (t && t.messages && t.messages[0]) || {};
@@ -3020,6 +3039,9 @@ body.drafts-mode #triageBtn { visibility: hidden; }
   async function sendReply() {
     const last = lastMessage(); const body = $("body").value.trim();
     if (!last || !body || state.sending) return;
+    // Kept from before the send. You can open another thread while it goes out, and the reminder and the draft
+    // clean-up still belong to this one.
+    const id = state.selectedId, was = { thread: state.thread, draftId: state.loadedDraftId, remind: featOn("snooze") && $("remindChk").checked ? ymd(Date.now() + (+$("remindDays").value || 3) * 864e5) : "" };
     state.sending = true; $("confirmBox").hidden = true; $("sendBtn").disabled = true; note("Sending…");
     try {
       const own = isOwn(last); const to = own ? counterpart(last) : [emailOf(last.sender)];
@@ -3031,11 +3053,13 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         if (!to.length) throw { code: "tool_error", message: "there's no one to follow up with on this thread" };
         await call(GMAIL, "send_message", Object.assign({ to: to, subject: /^re:/i.test(last.subject || "") ? last.subject : "Re: " + (last.subject || ""), body: body, replyToMessageId: last.id, includeSignature: featOn("signature") && sigOn() }, rcptExtras(last), state.attachments.length ? { attachments: attPayload() } : {}), { cache: false });
       } else await call(GMAIL, "reply", Object.assign({ messageId: last.id, body: body, replyAll: $("replyAll").checked, includeSignature: featOn("signature") && sigOn() }, rcptExtras(last), state.attachments.length ? { attachments: attPayload() } : {}), { cache: false });
-      recordDraftOutcome(state.selectedId, body, to[0]); delete state.variants[state.selectedId];
-      const after = await afterSend(state.selectedId);
-      const sentMsg = "Sent" + (after.length ? "; " + after.join(", ") : "") + "."; note(sentMsg, "ok"); toast(esc(sentMsg), after.some((x) => /^couldn't|didn't/.test(x)) ? "err" : "ok", after.length ? 9000 : 4000); $("body").value = ""; resetRcpts();
+      recordDraftOutcome(id, body, to[0]); delete state.variants[id];
+      const after = await afterSend(id, was);
+      const sentMsg = "Sent" + (after.length ? "; " + after.join(", ") : "") + "."; toast(esc(sentMsg), after.some((x) => /^couldn't|didn't/.test(x)) ? "err" : "ok", after.length ? 9000 : 4000);
+      if (state.selectedId === id) { note(sentMsg, "ok"); $("body").value = ""; resetRcpts(); }
       try { await invalGmail(); } catch {}
-      openThread(state.selectedId); loadThreads(false); // your own reply updates the list now, like archive and move
+      if (state.selectedId === id) openThread(id); // another thread opened meanwhile keeps its reply box
+      loadThreads(false); // your own reply updates the list now, like archive and move
     } catch (e) {
       const amb = e && (e.code === "server_unavailable" || e.code === "upstream_error");
       note(mcpCopy(e, GMAIL) + (amb ? " Check your Sent folder before sending again." : ""), "err");
@@ -3319,17 +3343,18 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     state.threads = []; state.nextToken = null; state.hasMore = false; $("moreBtn").hidden = true; $("countText").textContent = "checking";
     list.innerHTML = '<div class="empty"><span class="spin"></span><span class="progress" id="waitProg">Finding sent mail…</span></div>';
     try {
-      const days = Math.max(30, state.waitDays * 4);
-      const p = await call(GMAIL, "search_threads", { query: "in:sent newer_than:" + days + "d", pageSize: 50, view: "THREAD_VIEW_SUMMARY" }, { cache: { staleTime: 60000, gcTime: 300000 } });
+      const q = "in:sent newer_than:" + Math.max(30, state.waitDays * 4) + "d", co = { staleTime: 60000, gcTime: 300000 };
+      const p = await call(GMAIL, "search_threads", { query: q, pageSize: 50, view: "THREAD_VIEW_SUMMARY" }, { cache: co });
       if (token !== state.loadToken) return;
-      const cand = (p && p.threads) || []; const out = []; let i = 0, done = 0;
+      let cand = (p && p.threads) || [], more = cand.length >= 50 || !!(p && p.nextPageToken); const out = []; let i = 0, done = 0, young = 0;
       const consider = (t, last, count) => {
-        if (!last || !isOwn(last) || !counterpart(last).length) return;
+        if (!last || !isOwn(last)) return;
         const age = (Date.now() - new Date(last.date).getTime()) / 864e5;
-        if (age >= state.waitDays) { state.age[t.id] = age; out.push({ id: t.id, acct: t.acct, messageCount: count || t.messageCount || 1, messages: [last], waiting: true, viewUrl: t.viewUrl }); }
+        if (age < state.waitDays) young++; // too recent to count, whoever it went to (a note to yourself included)
+        else if (age >= state.waitDays && counterpart(last).length) { state.age[t.id] = age; out.push({ id: t.id, acct: t.acct, messageCount: count || t.messageCount || 1, messages: [last], waiting: true, viewUrl: t.viewUrl }); }
       };
       async function worker() {
-        while (i < cand.length && token === state.loadToken) {
+        while (i < cand.length && i - young < 50 && token === state.loadToken) {
           const t = cand[i++]; const s = (t.messages && t.messages[0]) || null;
           if (s && s.sender && !isMe(s.sender)) { /* someone else had the last word */ }
           else if (s && s.date && Array.isArray(s.labelIds) && !t.approx) consider(t, s, t.messageCount);
@@ -3340,11 +3365,19 @@ body.drafts-mode #triageBtn { visibility: hidden; }
           done++; const pe = $("waitProg"); if (pe) pe.textContent = "Checking sent threads… " + done + " of " + cand.length;
         }
       }
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      if (token !== state.loadToken) return;
+      // Mail you sent inside the wait can't be waiting yet, so it doesn't count toward the 50 threads checked. When that
+      // leaves the count short, go back a page at a time (four pages at most), the way the list loads older mail.
+      for (let n = 1; ; n++) {
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        if (token !== state.loadToken) return;
+        if (!more || i - young >= 50 || n >= 4) break;
+        let r; try { r = await nextPage(q, cand, { pageSize: 50, view: "THREAD_VIEW_SUMMARY", cache: co }); } catch { break; }
+        if (token !== state.loadToken) return;
+        cand = cand.concat(r.threads); more = r.more && r.threads.length > 0;
+      }
       out.sort((a, b) => (state.age[b.id] || 0) - (state.age[a.id] || 0));
       state.threads = out;
-      $("countText").textContent = out.length + " waiting · " + cand.length + " sent threads checked";
+      $("countText").textContent = out.length + " waiting · " + done + " sent threads checked";
       renderList(); loadPreviews(); setStatus("connected", "live");
     } catch (e) {
       if (token !== state.loadToken) return;
@@ -3425,9 +3458,11 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         else notes.push("no open times in the next week");
       } catch (e) { toast(esc(mcpCopy(e, CAL)), "err", 7000); }
     }
-    const cx = state.ctx[(t && (t._id || t.id)) || state.selectedId] || state.ctx[state.selectedId];
+    // This thread's own context and nothing else. Pre-draft drafts threads that aren't open, and the open thread's
+    // brief is about someone else.
+    const cx = state.ctx[(t && (t._id || t.id)) || state.selectedId];
     if (featOn("context") && $("ctxChk").checked && cx && cx.text && !/^(Nothing relevant|Couldn't)/i.test(cx.text)) { parts.push("What " + OWNER + "'s other systems say about this person and topic. Use it to be accurate and specific (dates, commitments, who is doing what). Don't mention the tools or that you looked anything up:\n" + cx.text); notes.push("used " + cx.used.join(", ")); }
-    const wb = state.web[(t && (t._id || t.id)) || state.selectedId] || state.web[state.selectedId];
+    const wb = state.web[(t && (t._id || t.id)) || state.selectedId];
     if (featOn("more") && $("webChk").checked && wb && wb.text && !/^(Nothing relevant|Couldn't)/i.test(wb.text)) { parts.push("Public web information about this person and their company. It may be out of date or about someone else, so use it lightly, only where it helps, and never say you looked them up:\n" + wb.text.replace(/\[\d{1,2}\]/g, "")); notes.push("used web context"); }
     return { text: parts.length ? "\n\n" + parts.join("\n\n") : "", notes: notes };
   }
@@ -3545,13 +3580,14 @@ body.drafts-mode #triageBtn { visibility: hidden; }
   $("thenIn").addEventListener("input", () => { state.thenPlan = null; state.thenP = null; if (!$("confirmBox").hidden) { $("confirmBox").hidden = true; checkRun++; } });
 
   // ---------- review queue ----------
-  function mkProp(t, op, label, why, source) { const m = (t.messages && t.messages[0]) || {}; return { threadId: t.id, subject: cleanSubject(m.subject), from: nameOf(m.sender) || "", fromEmail: emailOf(m.sender).toLowerCase(), op: op, labelId: label ? label.labelId : null, labelName: label ? label.name : null, why: String(why || ""), source: source }; }
+  function mkProp(t, op, label, why, source) { const m = (t.messages && t.messages[0]) || {}; return { threadId: t.id, sig: lastId(t), subject: cleanSubject(m.subject), from: nameOf(m.sender) || "", fromEmail: emailOf(m.sender).toLowerCase(), op: op, labelId: label ? label.labelId : null, labelName: label ? label.name : null, why: String(why || ""), source: source }; }
   function updateReviewBadge() {
     const n = state.queue.length; const on = n > 0 && featOn("review");
     [$("reviewCount"), $("toolsCount"), $("tabToolsCount")].forEach((c) => { c.hidden = !on; c.textContent = String(n); });
     $("toolsBtn").setAttribute("aria-label", "Tools" + (on ? ", " + n + " waiting in Review" : ""));
   }
   function addProposals(props, quiet) {
+    props = props.filter((p) => !propStale(p)); // the list can take new mail while a rule is still being checked
     if (!props.length) return;
     const byId = {}; state.queue.forEach((p) => { byId[p.threadId] = p; }); props.forEach((p) => { byId[p.threadId] = p; });
     state.queue = Object.values(byId); updateReviewBadge();
@@ -3563,7 +3599,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     openModal("Review (" + state.queue.length + ")",
       '<p class="note">Nothing has changed yet. Untick anything you want left alone, then apply. Undo puts it all back. What you untick teaches it what not to suggest.</p>'
       + '<div class="mrow"><button class="btn sm" id="rvAll" type="button">Select all</button><button class="btn sm" id="rvNone" type="button">Select none</button></div>'
-      + '<div class="mlist">' + state.queue.map((p, i) => '<label class="mitem"><input type="checkbox" data-rv="' + i + '" checked><span class="t">' + esc(opLabel(p)) + ' \u00b7 ' + esc(p.subject) + '</span><span class="pill">' + esc(p.source) + '</span><span class="d">' + esc(p.from) + (p.why ? " \u00b7 " + esc(p.why) : "") + '</span></label>').join("") + '</div>'
+      + '<div class="mlist">' + state.queue.map((p) => '<label class="mitem"><input type="checkbox" data-rv="' + esc(p.threadId) + '" checked><span class="t">' + esc(opLabel(p)) + ' \u00b7 ' + esc(p.subject) + '</span><span class="pill">' + esc(p.source) + '</span><span class="d">' + esc(p.from) + (p.why ? " \u00b7 " + esc(p.why) : "") + '</span></label>').join("") + '</div>'
       + '<div class="mrow mfoot"><button class="btn primary" id="rvApply" type="button" data-mut>Apply selected</button><button class="btn ghost" id="rvClear" type="button">Discard all</button><span class="note" id="rvNote"></span></div>', "wide");
     $("rvAll").addEventListener("click", () => document.querySelectorAll("[data-rv]").forEach((c) => { c.checked = true; }));
     $("rvNone").addEventListener("click", () => document.querySelectorAll("[data-rv]").forEach((c) => { c.checked = false; }));
@@ -3571,9 +3607,10 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     $("rvClear").addEventListener("click", () => { recordRejects(state.queue); state.queue = []; updateReviewBadge(); closeModal(); toast("Discarded. Nothing was changed.", "", 3500); });
   }
   async function applyReview() {
-    const boxes = [...document.querySelectorAll("[data-rv]")];
-    const picked = boxes.filter((c) => c.checked).map((c) => state.queue[+c.dataset.rv]);
-    const skipped = boxes.filter((c) => !c.checked).map((c) => state.queue[+c.dataset.rv]);
+    // A box names its thread, not its place in the queue: the queue can lose a suggestion while Review is open.
+    const boxes = [...document.querySelectorAll("[data-rv]")]; const of = (c) => state.queue.find((p) => p.threadId === c.dataset.rv);
+    const picked = boxes.filter((c) => c.checked).map(of).filter(Boolean);
+    const skipped = boxes.filter((c) => !c.checked).map(of).filter(Boolean);
     if (!picked.length) { $("rvNote").textContent = "Tick at least one, or Discard all."; return; }
     if (state.readOnly) { $("rvNote").className = "note err"; $("rvNote").textContent = mcpCopy({ code: "read_only" }); return; }
     $("rvApply").disabled = true; const ops = []; let err = null;
@@ -3830,7 +3867,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (all.length >= 50) { try { all = all.concat((await nextPage(q, all, { pageSize: 50, view: "THREAD_VIEW_SUMMARY" })).threads); } catch {} }
       all.forEach((t) => {
         const m = (t.messages && t.messages[0]) || {}; const a = emailOf(m.sender).toLowerCase(); if (!a || isMe(a)) return;
-        const g = groups[a] || (groups[a] = { addr: a, name: nameOf(m.sender), count: 0, sample: t.id, subject: m.subject || "" }); g.count++;
+        // acct: the account the sample thread is in (All inboxes), so an unsubscribe email goes from the address they write to
+        const g = groups[a] || (groups[a] = { addr: a, name: nameOf(m.sender), count: 0, sample: t.id, acct: t.acct || m.acct, subject: m.subject || "" }); g.count++;
       });
       sweep = Object.values(groups).sort((a, b) => b.count - a.count);
       if (!$("swNote")) return;
@@ -3870,7 +3908,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     if (state.readOnly) { btn.after(" " + mcpCopy({ code: "read_only" })); return; }
     if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.classList.add("primary"); btn.textContent = "Confirm: send unsubscribe email"; return; }
     btn.disabled = true; btn.textContent = "Sending…";
-    try { await call(GMAIL, "send_message", { to: [g.unsub.mailto.to], subject: g.unsub.mailto.subject, body: g.unsub.mailto.body }, { cache: false }); btn.textContent = "Unsubscribe email sent"; btn.classList.remove("primary"); }
+    try { await call(GMAIL, "send_message", Object.assign({ to: [g.unsub.mailto.to], subject: g.unsub.mailto.subject, body: g.unsub.mailto.body }, g.acct ? { acct: g.acct } : {}), { cache: false }); btn.textContent = "Unsubscribe email sent"; btn.classList.remove("primary"); }
     catch (e) { btn.disabled = false; delete btn.dataset.armed; btn.classList.remove("primary"); btn.textContent = "Email " + g.unsub.mailto.to; const amb = e && (e.code === "server_unavailable" || e.code === "upstream_error"); btn.after(" " + mcpCopy(e, GMAIL) + (amb ? " Check Sent before trying again." : "")); }
   }
   async function sweepArchive(i, btn) {
@@ -5328,12 +5366,13 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     box.innerHTML = '<div class="banner ok draftready"><strong>A draft is waiting in Gmail.</strong> <span class="note">' + esc(draftText(full).slice(0, 140)) + '…</span><span class="mrow"><button type="button" class="btn sm primary" id="dLoad">Load it</button>' + (d.viewUrl ? '<a class="btn sm ghost" href="' + esc(d.viewUrl) + '" target="_blank" rel="noopener">Open in Gmail ↗</a>' : "") + '</span></div>';
     $("dLoad").addEventListener("click", () => { openCompose(); $("body").value = draftText(full); state.aiDraft[state.selectedId] = $("body").value; state.loadedDraftId = d.id; box.innerHTML = ""; note("Loaded the Gmail draft. Sending replaces it."); $("body").focus(); });
   }
-  async function afterSend(threadId) {
+  // was: the thread, its loaded Gmail draft and the reminder date as they were when Send was pressed (see sendReply).
+  async function afterSend(threadId, was) {
     const msgs = [];
-    try { msgs.push(...await runThen(threadId, state.thread)); } catch { msgs.push("the follow-ups didn't run"); }
-    if (state.loadedDraftId) { const ld = (state.draftMap[threadId] && state.draftMap[threadId].id === state.loadedDraftId && state.draftMap[threadId]) || { id: state.loadedDraftId, threadId: threadId }; try { await call(GMAIL, "delete_draft", Object.assign({ draftId: state.loadedDraftId }, draftAcct(ld)), { cache: false }); dropDraftLocally(ld); msgs.push("removed the old Gmail draft"); } catch (e) { msgs.push("the old Gmail draft is still there"); } state.loadedDraftId = null; }
-    if (featOn("snooze") && $("remindChk").checked) { try { await remindThread(threadId, ymd(Date.now() + (+$("remindDays").value || 3) * 864e5)); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } $("remindChk").checked = false; }
-    state.attachments = []; renderAtt();
+    try { msgs.push(...await runThen(threadId, was.thread)); } catch { msgs.push("the follow-ups didn't run"); }
+    if (was.draftId) { const ld = (state.draftMap[threadId] && state.draftMap[threadId].id === was.draftId && state.draftMap[threadId]) || { id: was.draftId, threadId: threadId }; try { await call(GMAIL, "delete_draft", Object.assign({ draftId: was.draftId }, draftAcct(ld)), { cache: false }); dropDraftLocally(ld); msgs.push("removed the old Gmail draft"); } catch (e) { msgs.push("the old Gmail draft is still there"); } if (state.loadedDraftId === was.draftId) state.loadedDraftId = null; }
+    if (was.remind) { try { await remindThread(threadId, was.remind); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } }
+    if (state.selectedId === threadId) { $("remindChk").checked = false; state.attachments = []; renderAtt(); }
     return msgs;
   }
 

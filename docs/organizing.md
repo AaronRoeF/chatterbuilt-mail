@@ -57,7 +57,7 @@ If there's nothing to unsubscribe from, it says the message may be from a real p
 **How to use it.** **Tools → Sweep**, then **Scan inbox**. It searches your inbox for bulk mail ("unsubscribe", "view in browser", "manage preferences", "email preferences"), up to 100 threads. It groups the results by sender, most threads first.
 
 For each sender:
-- **Unsubscribe** checks the sender's header, then the email's text, then the formatted email, the same places **More → Unsubscribe** looks. It then offers **Open unsubscribe page**, **Email** their unsubscribe address (click twice to confirm), or a link from the email. If it finds none, it says so.
+- **Unsubscribe** checks the sender's header, then the email's text, then the formatted email, the same places **More → Unsubscribe** looks. It then offers **Open unsubscribe page**, **Email** their unsubscribe address (click twice to confirm), or a link from the email. If it finds none, it says so. In All inboxes, the email goes from the account that sender writes to, whichever thread is open.
 - **Archive all** takes up to 100 of that sender's threads out of your inbox. The first click arms it and the second confirms. Undo puts them back.
 
 The last scan stays in the panel until you scan again.
@@ -94,6 +94,8 @@ The app watches what you do by hand: moves, archives, and the suggestions you ap
 3. If you change your mind, **Undo** on the toast (or `z`) puts it all back.
 
 **Discard all** clears the queue without changing anything.
+
+A suggestion is for the thread as Triage or the rule read it. When the list shows a newer message on that thread, the suggestion leaves Review instead of waiting to be applied to mail nothing has read. If Review is open, its row goes from the list in front of you. Run Triage or your rules again for a fresh one.
 
 **What unticking teaches.** Each suggestion you untick or discard is saved as a turned-down suggestion. **Learn now**, under Voice, turns those into lessons that steer future triage and rules. Each one you approve counts toward a suggested rule. See [self-improving.md](self-improving.md).
 
