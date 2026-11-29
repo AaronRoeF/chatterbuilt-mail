@@ -136,4 +136,5 @@ const wrap = (src, name) => { const p = path.join(OUT, name); fs.writeFileSync(p
   await b.close();
   console.log(res.join('\n')); const f = res.filter((r) => r.startsWith('FAIL')).length;
   console.log((f ? 'FAILED ' : 'PASSED ') + (res.length - f) + ' of ' + res.length);
+  if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log('CRASH ' + e.message); process.exit(1); });

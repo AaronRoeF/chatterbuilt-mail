@@ -148,4 +148,5 @@ const wrap = (src, name) => { const p = path.join(OUT, name); fs.writeFileSync(p
 
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
+  if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

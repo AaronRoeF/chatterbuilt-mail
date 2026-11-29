@@ -85,4 +85,5 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   ok('Undo puts both back in the inbox', ['t5', 't7'].every((id) => w.some((c) => c.tool === 'label_thread' && c.input.threadId === id && c.input.labelIds.includes('INBOX'))), JSON.stringify(w));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
+  if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

@@ -52,4 +52,5 @@ const wrap = (src, name) => { const p = path.join(OUT, name); fs.writeFileSync(p
   ok('with the Then line empty, only the reply goes', cs.some((c) => c.tool === 'reply') && !cs.some((c) => /slack_|ASANA/.test(c.tool + JSON.stringify(c.input || {}))) && !cs.some((c) => /follow-up steps/.test(JSON.stringify(c.input || {}))));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
+  if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

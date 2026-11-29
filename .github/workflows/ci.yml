@@ -1,0 +1,90 @@
+# Checks that need no secrets, no API keys and no real mailbox.
+# The server tests use an in-process database (PGlite) and a fake mail provider.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a pull request replaces the run in progress. Runs on main are left to finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  server:
+    # The gate from server/README.md, then the smoke script from the repo root.
+    name: Server (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # server/package.json says Node >=20, but the vitest in server/package-lock.json (5.1.0)
+        # needs ^22.12.0 || ^24.0.0 || >=26.0.0, so the gate cannot run on Node 20.
+        node: [22, 24, 26]
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      # No package here needs its install script: the whole gate passes with them off.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Smoke (imports server/dist, starts the dev server with the demo mailbox)
+        working-directory: .
+        run: node scripts/hosted/smoke.mjs
+
+  chatgpt:
+    # The checks from integrations/chatgpt/README.md. Nothing to install.
+    name: ChatGPT panel
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: integrations/chatgpt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test test/*.test.mjs
+      # The build copies .openai/hosting.json, which is git-ignored because it holds a personal Site ID.
+      # The example manifest stands in for it here.
+      - run: cp .openai/hosting.example.json .openai/hosting.json
+      - run: node scripts/build.mjs
+      - run: node scripts/validate-artifact.mjs
+
+  page-build:
+    # scripts/build.py with both example configs and every config the page suites use.
+    name: Page build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the page from every config
+        run: |
+          set -eu
+          template=skills/chatterbuilt-mail-setup/assets/chatterbuilt-mail.template.html
+          mkdir -p "$RUNNER_TEMP/pages"
+          for config in examples/config.example.js examples/config.full.example.js tests/page/configs/*.config.js; do
+            python3 scripts/build.py "$template" "$config" "$RUNNER_TEMP/pages/$(basename "$config" .js).html"
+          done

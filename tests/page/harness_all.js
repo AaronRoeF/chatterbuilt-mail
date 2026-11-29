@@ -194,4 +194,5 @@ const wrap = () => {
   await b.close();
   console.log(results.join('\n'));
   console.log(results.filter((x) => x.startsWith('PASS')).length + '/' + results.length + ' passed');
+  if (results.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log('CRASH', e.stack); process.exit(1); });

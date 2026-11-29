@@ -364,5 +364,6 @@ const fake = () => {
   console.log(results.join('\n'));
   console.log('ERRORS:', errs.length ? '\n' + errs.join('\n') : 'none');
   console.log('PASSED', results.filter((r) => r.startsWith('PASS')).length, 'of', results.length);
+  if (results.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
   await b.close();
 })().catch((e) => { console.log((global.__results || []).join('\n')); console.error('HARNESS CRASH', e.message.slice(0,600), e.stack.split('\n').slice(0,4).join(' | ')); process.exit(1); });
