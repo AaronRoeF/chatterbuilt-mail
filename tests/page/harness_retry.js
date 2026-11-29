@@ -80,4 +80,5 @@ const fake = (mode) => {
   await b.close();
   console.log(results.join('\n')); console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'ERRORS: none');
   console.log('PASSED ' + results.filter((r) => r.startsWith('PASS')).length + ' of ' + results.length);
+  if (results.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log('HARNESS CRASH', e.message.split('\n')[0]); process.exit(1); });

@@ -80,4 +80,5 @@ const fake = () => {
   await pg.screenshot({ path: path.join(OUT, 'composio.png') });
   console.log(results.join('\n')); console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'ERRORS: none');
   console.log('PASSED ' + results.filter((r) => r.startsWith('PASS')).length + ' of ' + results.length); await b.close();
+  if (results.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
 })().catch((e) => { console.log('HARNESS CRASH', e.message); process.exit(1); });

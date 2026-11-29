@@ -77,5 +77,6 @@ const wrap = (src, name) => { const p = path.join(OUT, name); fs.writeFileSync(p
   console.log(res.join('\n'));
   console.log('ERRORS:', errs.length ? '\n' + errs.join('\n') : 'none');
   console.log('PASSED', res.filter((r) => r.startsWith('PASS')).length, 'of', res.length);
+  if (res.some((r) => r.startsWith('FAIL'))) process.exitCode = 1;
   await b.close();
 })().catch((e) => { console.log((global.__res || []).join('\n')); console.error('HARNESS CRASH', e.message.slice(0, 600)); process.exit(1); });
