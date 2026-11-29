@@ -2704,11 +2704,13 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       box.innerHTML = '<div class="lbl">Summary</div>' + esc(text);
     } catch (e) { box.innerHTML = '<div class="lbl">Summary</div>' + esc(mcpCopy(e, aiLabel()) || "Stopped."); }
   }
-  // A verdict is for the thread as Triage read it. One whose thread has a newer message since is dropped, along with
-  // its tidy-up in Review, so Clear, Mark read and Review can't act on mail Triage never saw.
+  // A verdict is for the thread as Triage read it, and a Review suggestion for the thread as Triage or a rule read it:
+  // each keeps the newest message it saw (sig). One whose thread shows a newer message since is dropped, so Clear,
+  // Mark read and Review can't act on mail nothing has read.
+  const propStale = (p) => { const t = state.threads.find((x) => x.id === p.threadId); return !!t && p.sig !== lastId(t); };
   function dropStaleTriage() {
     const old = state.threads.filter((t) => state.triage[t.id] && state.triage[t.id].sig !== lastId(t)).map((t) => t.id);
-    old.forEach((id) => { delete state.triage[id]; }); if (old.length) dropProposals(old);
+    old.forEach((id) => { delete state.triage[id]; }); dropProposals(old.concat(state.queue.filter(propStale).map((p) => p.threadId)));
   }
   async function triage() {
     if (!state.threads.length) return;
@@ -3569,13 +3571,14 @@ body.drafts-mode #triageBtn { visibility: hidden; }
   $("thenIn").addEventListener("input", () => { state.thenPlan = null; state.thenP = null; if (!$("confirmBox").hidden) { $("confirmBox").hidden = true; checkRun++; } });
 
   // ---------- review queue ----------
-  function mkProp(t, op, label, why, source) { const m = (t.messages && t.messages[0]) || {}; return { threadId: t.id, subject: cleanSubject(m.subject), from: nameOf(m.sender) || "", fromEmail: emailOf(m.sender).toLowerCase(), op: op, labelId: label ? label.labelId : null, labelName: label ? label.name : null, why: String(why || ""), source: source }; }
+  function mkProp(t, op, label, why, source) { const m = (t.messages && t.messages[0]) || {}; return { threadId: t.id, sig: lastId(t), subject: cleanSubject(m.subject), from: nameOf(m.sender) || "", fromEmail: emailOf(m.sender).toLowerCase(), op: op, labelId: label ? label.labelId : null, labelName: label ? label.name : null, why: String(why || ""), source: source }; }
   function updateReviewBadge() {
     const n = state.queue.length; const on = n > 0 && featOn("review");
     [$("reviewCount"), $("toolsCount"), $("tabToolsCount")].forEach((c) => { c.hidden = !on; c.textContent = String(n); });
     $("toolsBtn").setAttribute("aria-label", "Tools" + (on ? ", " + n + " waiting in Review" : ""));
   }
   function addProposals(props, quiet) {
+    props = props.filter((p) => !propStale(p)); // the list can take new mail while a rule is still being checked
     if (!props.length) return;
     const byId = {}; state.queue.forEach((p) => { byId[p.threadId] = p; }); props.forEach((p) => { byId[p.threadId] = p; });
     state.queue = Object.values(byId); updateReviewBadge();

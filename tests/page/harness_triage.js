@@ -116,6 +116,33 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   const w3 = (await p3.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId)));
   ok('Clear leaves the thread with new mail in the inbox', w3.some((x) => x === 'unlabel_thread t5') && !w3.some((x) => / t8$| t6$/.test(x)), w3.join(', '));
   await c3.close();
+  // A rule's suggestion is for the thread as the rule read it, whether or not Triage ever ran. Both Stripe receipts match
+  // a rule when the list loads; a newer message on one of them takes its suggestion out of Review.
+  const c4 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p4 = await c4.newPage(); p4.on('pageerror', (e) => errs.push(e.message));
+  await p4.addInitScript(fake); await p4.addInitScript(() => { try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r1', text: 'Receipts from Stripe', from: 'receipts@stripe.example', op: 'archive' }])); } catch (e) {} });
+  await p4.goto('file://' + page); await p4.waitForTimeout(2600);
+  ok('rules queue both receipts in Review, with no Triage run', (await p4.textContent('#reviewCount')) === '2' && !(await p4.$('#list .lsec')), await p4.textContent('#reviewCount'));
+  await p4.evaluate(() => { window.__newer = { t4: 'mt4b' }; document.querySelectorAll('.toast').forEach((t) => t.remove()); });
+  await p4.click('#refreshBtn'); await p4.waitForTimeout(1500);
+  ok('new mail on a thread takes its rule suggestion out of Review', (await p4.textContent('#reviewCount')) === '1', await p4.textContent('#reviewCount'));
+  await p4.click('#toolsBtn'); await p4.click('#reviewBtn'); await p4.waitForTimeout(200);
+  await p4.evaluate(() => { window.__calls = []; }); await p4.click('#rvApply'); await p4.waitForTimeout(900);
+  const w4 = await p4.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId));
+  ok('Apply archives the receipt the rule read, not the thread with new mail', w4.join(', ') === 'unlabel_thread t7', w4.join(', '));
+  await c4.close();
+  // And when new mail lands while a plain-words rule is still with the model: its answer is about the older thread, so
+  // it never reaches Review. (The model's reply is held here until the list has refreshed.)
+  const c5 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p5 = await c5.newPage(); p5.on('pageerror', (e) => errs.push(e.message));
+  await p5.addInitScript(fake); await p5.addInitScript(() => {
+    try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r2', text: 'Newsletters', op: 'archive' }])); } catch (e) {}
+    const u = window.claude.use; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { if (!String(inp).includes('email rules. Reply with JSON')) return x(inp, o); await new Promise((r) => { window.__rulesGo = r; }); return { text: JSON.stringify([{ id: 't5', rule: 'r2', why: 'newsletter' }]) }; }; Object.assign(f, x); return f; };
+  });
+  await p5.goto('file://' + page); await p5.waitForTimeout(2600);
+  const held = await p5.evaluate(() => typeof window.__rulesGo === 'function');
+  await p5.evaluate(() => { window.__newer = { t5: 'mt5b' }; }); await p5.click('#refreshBtn'); await p5.waitForTimeout(1500);
+  await p5.evaluate(() => window.__rulesGo && window.__rulesGo()); await p5.waitForTimeout(600);
+  ok('a rule answer that arrives after new mail on its thread is not queued', held && (await p5.textContent('#reviewCount')) === '0', 'rule check held: ' + held + ', Review: ' + (await p5.textContent('#reviewCount')));
+  await c5.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

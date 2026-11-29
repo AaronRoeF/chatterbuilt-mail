@@ -95,6 +95,8 @@ The app watches what you do by hand: moves, archives, and the suggestions you ap
 
 **Discard all** clears the queue without changing anything.
 
+A suggestion is for the thread as Triage or the rule read it. When the list shows a newer message on that thread, the suggestion leaves Review instead of waiting to be applied to mail nothing has read. Run Triage or your rules again for a fresh one.
+
 **What unticking teaches.** Each suggestion you untick or discard is saved as a turned-down suggestion. **Learn now**, under Voice, turns those into lessons that steer future triage and rules. Each one you approve counts toward a suggested rule. See [self-improving.md](self-improving.md).
 
 `z` or a toast's **Undo** reverses the last archive, move, star, snooze, sweep or Review batch. Sent mail can't be unsent.
