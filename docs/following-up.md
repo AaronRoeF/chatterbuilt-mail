@@ -15,7 +15,7 @@ Chatterbuilt Mail keeps track of who owes you a reply and brings threads back wh
 - it went to at least one other person;
 - it's at least N days old.
 
-The tab checks your 50 most recent sent threads from the last 30 days (longer if you set more than 7 days). The oldest wait is at the top, and each row has a pill like **WAITING 5D**. The footer says how many are waiting and how many sent threads it checked.
+The tab checks your 50 most recent sent threads from the last 30 days (longer if you set more than 7 days). A thread whose newest message is yours and newer than the wait can't be waiting yet, so it doesn't count toward the 50: after a busy few days the tab looks further back, up to four pages of sent mail (about 200 threads). The oldest wait is at the top, and each row has a pill like **WAITING 5D**. The footer says how many are waiting and how many sent threads it checked.
 
 The default number of days is `waitingDays` in your config (3 if you don't set it). See [configuration.md](configuration.md).
 

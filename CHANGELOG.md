@@ -5,6 +5,7 @@
 ### Fixed
 - The experimental ChatGPT panel now rejects tool results before its host handshake and pins messages to the parent’s HTTPS origin. Its local preview uses HTTPS and serves MCP results only as JSON with HTML delimiters escaped.
 - **Pre-draft no longer borrows the open thread's context.** A thread with no brief of its own was drafted with the brief (and web context) of whichever thread was open, which is about someone else. Each thread now uses only its own.
+- **Waiting looks past a busy few days.** It checked the 50 newest sent threads and stopped, so anyone who had sent 50 threads inside the wait was told nobody owed them a reply. A thread whose newest message is yours and newer than the wait no longer counts toward the 50. When that leaves the count short, the tab goes back through sent mail a page at a time, the way the list loads older mail, for up to four pages (about 200 threads). The footer counts the threads it checked.
 
 ### Added
 - **A context source can set `maxChars`.** Trimmed JSON sent into the brief is still cut at 3,500 characters. A smaller `maxChars` cuts that one source sooner. Leave it unset and the cap stays 3,500.

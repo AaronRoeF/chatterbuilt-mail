@@ -3319,17 +3319,18 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     state.threads = []; state.nextToken = null; state.hasMore = false; $("moreBtn").hidden = true; $("countText").textContent = "checking";
     list.innerHTML = '<div class="empty"><span class="spin"></span><span class="progress" id="waitProg">Finding sent mail…</span></div>';
     try {
-      const days = Math.max(30, state.waitDays * 4);
-      const p = await call(GMAIL, "search_threads", { query: "in:sent newer_than:" + days + "d", pageSize: 50, view: "THREAD_VIEW_SUMMARY" }, { cache: { staleTime: 60000, gcTime: 300000 } });
+      const q = "in:sent newer_than:" + Math.max(30, state.waitDays * 4) + "d", co = { staleTime: 60000, gcTime: 300000 };
+      const p = await call(GMAIL, "search_threads", { query: q, pageSize: 50, view: "THREAD_VIEW_SUMMARY" }, { cache: co });
       if (token !== state.loadToken) return;
-      const cand = (p && p.threads) || []; const out = []; let i = 0, done = 0;
+      let cand = (p && p.threads) || [], more = cand.length >= 50 || !!(p && p.nextPageToken); const out = []; let i = 0, done = 0, young = 0;
       const consider = (t, last, count) => {
         if (!last || !isOwn(last) || !counterpart(last).length) return;
         const age = (Date.now() - new Date(last.date).getTime()) / 864e5;
         if (age >= state.waitDays) { state.age[t.id] = age; out.push({ id: t.id, acct: t.acct, messageCount: count || t.messageCount || 1, messages: [last], waiting: true, viewUrl: t.viewUrl }); }
+        else if (age < state.waitDays) young++;
       };
       async function worker() {
-        while (i < cand.length && token === state.loadToken) {
+        while (i < cand.length && i - young < 50 && token === state.loadToken) {
           const t = cand[i++]; const s = (t.messages && t.messages[0]) || null;
           if (s && s.sender && !isMe(s.sender)) { /* someone else had the last word */ }
           else if (s && s.date && Array.isArray(s.labelIds) && !t.approx) consider(t, s, t.messageCount);
@@ -3340,11 +3341,19 @@ body.drafts-mode #triageBtn { visibility: hidden; }
           done++; const pe = $("waitProg"); if (pe) pe.textContent = "Checking sent threads… " + done + " of " + cand.length;
         }
       }
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      if (token !== state.loadToken) return;
+      // Mail you sent inside the wait can't be waiting yet, so it doesn't count toward the 50 threads checked. When that
+      // leaves the count short, go back a page at a time (four pages at most), the way the list loads older mail.
+      for (let n = 1; ; n++) {
+        await Promise.all([worker(), worker(), worker(), worker()]);
+        if (token !== state.loadToken) return;
+        if (!more || i - young >= 50 || n >= 4) break;
+        let r; try { r = await nextPage(q, cand, { pageSize: 50, view: "THREAD_VIEW_SUMMARY", cache: co }); } catch { break; }
+        if (token !== state.loadToken) return;
+        cand = cand.concat(r.threads); more = r.more && r.threads.length > 0;
+      }
       out.sort((a, b) => (state.age[b.id] || 0) - (state.age[a.id] || 0));
       state.threads = out;
-      $("countText").textContent = out.length + " waiting · " + cand.length + " sent threads checked";
+      $("countText").textContent = out.length + " waiting · " + done + " sent threads checked";
       renderList(); loadPreviews(); setStatus("connected", "live");
     } catch (e) {
       if (token !== state.loadToken) return;
