@@ -2385,7 +2385,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         + '</article>';
     }).join("");
     compose.hidden = false; $("desk").scrollTop = 0; setCompose(ls.get("cm.composeOpen") === "1", false); updateToLine();
-    $("body").value = ""; $("composeNote").textContent = ""; $("confirmBox").hidden = true; $("custom").value = ""; resetSigRow(); resetFrom(); resetThen();
+    // The reply box starts clean each time a thread is shown. Remind me with it: a tick is for one reply on one thread.
+    $("body").value = ""; $("composeNote").textContent = ""; $("confirmBox").hidden = true; $("custom").value = ""; resetSigRow(); resetFrom(); resetThen(); $("remindChk").checked = false;
     $("nudgeBtn").hidden = !isOwn(last);
     renderVariants(true);
     state.loadedDraftId = null; state.attachments = []; renderAtt();
@@ -5361,8 +5362,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     const msgs = [];
     try { msgs.push(...await runThen(threadId, was.thread)); } catch { msgs.push("the follow-ups didn't run"); }
     if (was.draftId) { const ld = (state.draftMap[threadId] && state.draftMap[threadId].id === was.draftId && state.draftMap[threadId]) || { id: was.draftId, threadId: threadId }; try { await call(GMAIL, "delete_draft", Object.assign({ draftId: was.draftId }, draftAcct(ld)), { cache: false }); dropDraftLocally(ld); msgs.push("removed the old Gmail draft"); } catch (e) { msgs.push("the old Gmail draft is still there"); } if (state.loadedDraftId === was.draftId) state.loadedDraftId = null; }
-    if (was.remind) { try { await remindThread(threadId, was.remind); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } $("remindChk").checked = false; }
-    if (state.selectedId === threadId) { state.attachments = []; renderAtt(); }
+    if (was.remind) { try { await remindThread(threadId, was.remind); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } }
+    if (state.selectedId === threadId) { $("remindChk").checked = false; state.attachments = []; renderAtt(); }
     return msgs;
   }
 

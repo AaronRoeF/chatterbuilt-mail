@@ -180,6 +180,7 @@ const fake = () => {
   ok('reply carries the attachment (base64)', !!rep && rep.input.attachments && rep.input.attachments[0].filename === 'ad-copy.txt' && rep.input.attachments[0].content === Buffer.from('Our ad copy').toString('base64'));
   ok('old Gmail draft deleted after send', sc.some((c) => c.tool === 'delete_draft' && c.input.draftId === 'r7945232869793118455'));
   ok('remind-me label created and applied', sc.some((c) => c.tool === 'create_label' && /^CB\/Remind\/\d{4}-\d{2}-\d{2}$/.test(c.input.displayName)) && sc.some((c) => c.tool === 'label_thread' && c.input.threadId === '1a1825d9959a8e72'));
+  ok('Remind me unticks itself once the reply has gone', !(await pg.isChecked('#remindChk')));
 
   // Route on Priya thread
   await closeToast(); await clear();
@@ -248,18 +249,23 @@ const fake = () => {
   await rp.click('.thread[data-id="1a1825d9959a8e72"]'); await rp.waitForTimeout(900); await unfold();
   await rp.click('#dLoad'); await rp.click('label:has(#remindChk)');
   await rp.click('#sendBtn'); await rp.waitForTimeout(400);
-  await rp.evaluate(() => { window.__calls = []; window.__slowSend = 1500; }); await rp.click('#confirmSend'); await rp.waitForTimeout(150);
+  await rp.evaluate(() => { window.__calls = []; window.__slowSend = 2500; }); await rp.click('#confirmSend'); await rp.waitForTimeout(150);
   await rp.click('.thread[data-id="1a18f3d582c64d06"]'); await rp.waitForTimeout(500); await unfold();
   await rp.fill('#body', 'Half a reply to Riley');
+  // Remind me belongs to the reply you're writing: the thread just opened starts unticked, and its own tick is its own
+  const inherited = await rp.isChecked('#remindChk'); if (!inherited) await rp.click('label:has(#remindChk)');
+  ok('the thread opened meanwhile doesn\'t inherit the first thread\'s Remind me', !inherited);
   ok('another thread opens while the reply is still sending', (await rp.textContent('#subject')).includes('Lunch & Learn') && !(await rp.evaluate(() => window.__calls)).some((c) => c.tool === 'label_thread' || c.tool === 'delete_draft'));
-  await rp.waitForTimeout(2200);
+  await rp.waitForTimeout(3200);
   const sr = await rp.evaluate(() => window.__calls);
   ok('the reply went to the thread it was written on', sr.filter((c) => c.tool === 'reply').length === 1 && sr.find((c) => c.tool === 'reply').input.messageId === 'h2', JSON.stringify(sr.filter((c) => c.tool === 'reply').map((c) => c.input.messageId)));
   ok('its loaded Gmail draft is still deleted', sr.some((c) => c.tool === 'delete_draft' && c.input.draftId === 'r7945232869793118455'), sr.filter((c) => c.tool === 'delete_draft').length + ' delete_draft calls');
   const lt = sr.filter((c) => c.tool === 'label_thread').map((c) => c.input.threadId);
   ok('the reminder lands on that thread, not the one now open', lt.length === 1 && lt[0] === '1a1825d9959a8e72', JSON.stringify(lt));
   ok('the thread now open keeps its reply box', (await rp.inputValue('#body')) === 'Half a reply to Riley' && (await rp.textContent('#subject')).includes('Lunch & Learn'), JSON.stringify(await rp.inputValue('#body')));
-  ok('Remind me is unticked once the reminder is set', !(await rp.isChecked('#remindChk')));
+  ok('Remind me ticked on the thread now open stays ticked when the first reply lands', await rp.isChecked('#remindChk'));
+  await rp.click('#subject'); await rp.keyboard.press('j'); await rp.waitForTimeout(900);
+  ok('moving on with j starts the next thread unticked too', (await rp.textContent('#subject')).includes('Newsletter ad swap') && !(await rp.isChecked('#remindChk')), await rp.textContent('#subject'));
   await rc2.close();
 
   console.log(results.join('\n'));

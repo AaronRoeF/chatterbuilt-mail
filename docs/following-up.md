@@ -52,7 +52,7 @@ A reminder leaves the thread where it is. If nobody has replied by that morning,
 
 There are two ways to set one:
 - **In the Snooze panel**, under **Remind me if no reply**: 2, 3, 5 or 7 days.
-- **In the reply box**: tick **Remind me in N days** (2, 3, 5 or 7) before you press **Send**. The reminder is set once the reply goes out, and the box unticks itself.
+- **In the reply box**: tick **Remind me in N days** (2, 3, 5 or 7) before you press **Send**. The reminder is set once the reply goes out, and the box unticks itself. The tick is for the reply you're writing: open another thread and it starts unticked there. The number of days stays as you last set it.
 
 ## How things come back
 
