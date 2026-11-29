@@ -1,8 +1,9 @@
 {
   "name": "chatterbuilt-mail-page-tests",
   "private": true,
-  "description": "Test-only dependencies for the page suites. Playwright comes from the environment (see run-all.sh).",
+  "description": "Test-only dependencies for the page suites. After npm ci, get the browser with: npx playwright install chromium (see run-all.sh).",
   "devDependencies": {
-    "pdfjs-dist": "3.11.174"
+    "pdfjs-dist": "3.11.174",
+    "playwright": "1.65.1"
   }
 }

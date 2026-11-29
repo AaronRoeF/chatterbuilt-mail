@@ -3,26 +3,41 @@
 # Builds every test page from the current template, then runs every suite, one at a time.
 # usage: bash tests/page/run-all.sh            (from anywhere)
 #        bash tests/page/run-all.sh cache bar  (only the named suites)
-# Needs Node 18+, Python 3 and Playwright with Chromium (npm i -D playwright && npx playwright install chromium).
+# Needs Node 22 or newer, Python 3 and the Playwright pinned in package.json with its Chromium:
+#   (cd tests/page && npm ci && npx playwright install chromium)
+# Exits 0 only when every suite ran and passed. A suite fails on a non-zero exit status, a FAIL or CRASH
+# line anywhere in its output, a missing summary line, or the time cap. Full output: tests/page/out/logs/.
 set -u
 # macOS has no timeout(1). Keep the same 400s cap: perl's alarm survives exec and stops the suite.
 if ! command -v timeout >/dev/null 2>&1; then
   timeout() { local s="$1"; shift; perl -e 'alarm shift; exec @ARGV or die $!' "$s" "$@"; }
 fi
+CAP="${SUITE_TIMEOUT:-400}"
 S="$(cd "$(dirname "$0")" && pwd)"; R="$(cd "$S/../.." && pwd)"; T=$R/skills/chatterbuilt-mail-setup/assets/chatterbuilt-mail.template.html
-O="$S/out"; mkdir -p "$O"
-# harness_att.js renders a PDF with pdfjs-dist from tests/page/node_modules.
-# pdfjs-dist is a devDependency. npm omits those when NODE_ENV=production unless --include=dev.
-[ -f "$S/node_modules/pdfjs-dist/build/pdf.min.js" ] || (cd "$S" && npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1) || echo "INSTALL FAIL tests/page (npm ci)"
+O="$S/out"; L="$O/logs"; mkdir -p "$L"
+fails=0; broken=0; ran=0; failed=""; KNOWN=" "
+# harness_att.js renders a PDF with pdfjs-dist from tests/page/node_modules. Playwright is pinned there too.
+# Both are devDependencies. npm omits those when NODE_ENV=production unless --include=dev.
+{ [ -f "$S/node_modules/pdfjs-dist/build/pdf.min.js" ] && [ -f "$S/node_modules/playwright/package.json" ]; } || (cd "$S" && npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1) || { echo "INSTALL FAIL tests/page (npm ci)"; broken=$((broken+1)); }
+# Every suite needs the browser. Say so once, instead of forty crashes.
+(cd "$S" && node -e 'require("playwright").chromium.launch().then((b) => b.close()).catch((e) => { console.log(String(e.message).split("\n")[0]); process.exit(1); })') || { echo "Playwright could not start Chromium. Run: (cd tests/page && npm ci && npx playwright install chromium)"; exit 1; }
 cd "$R"
-for c in mark_native:mark demo:demo cc:cc composio:composio gx:gx all:all hosted:hosted setup:setup setup-composio:setup-composio setup-native:setup-native setup-bare:setup-bare setup-xss:setup-xss; do python3 scripts/build.py "$T" "$S/configs/${c%%:*}.config.js" "$O/${c##*:}.html" >/dev/null || echo "BUILD FAIL $c"; done
-python3 scripts/build.py "$T" examples/config.full.example.js "$O/example.html" >/dev/null || echo "BUILD FAIL example"
+for c in mark_native:mark demo:demo cc:cc composio:composio gx:gx all:all hosted:hosted setup:setup setup-composio:setup-composio setup-native:setup-native setup-bare:setup-bare setup-xss:setup-xss; do python3 scripts/build.py "$T" "$S/configs/${c%%:*}.config.js" "$O/${c##*:}.html" >/dev/null || { echo "BUILD FAIL $c"; broken=$((broken+1)); }; done
+python3 scripts/build.py "$T" examples/config.full.example.js "$O/example.html" >/dev/null || { echo "BUILD FAIL example"; broken=$((broken+1)); }
 cd "$O"
 ONLY=" $* "
-fails=0
-run() { local name=$1; shift; if [ -n "${ONLY// /}" ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
-  local out; out=$(timeout 400 node "$@" 2>&1 | tail -60); local line; line=$(echo "$out" | grep -E "passed|PASSED|CRASH" | tail -1); echo "$name: $line"; echo "$out" | grep -E "^FAIL|CRASH" | head -8
-  if [ -z "$line" ] || echo "$out" | grep -qE "^FAIL|CRASH"; then fails=$((fails+1)); fi; }
+# The whole output goes to a log, so a failure printed early is still seen, and node's exit status is kept.
+run() { local name=$1; shift; KNOWN="$KNOWN$name "; if [ -n "${ONLY// /}" ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
+  local log="$L/$name.log" t0=$SECONDS rc=0 why="" line bad
+  { timeout "$CAP" node "$@" >"$log" 2>&1; } 2>/dev/null || rc=$?
+  line=$(grep -aE "passed|PASSED|FAILED|CRASH" "$log" | tail -1); bad=$(grep -acE "^FAIL|CRASH" "$log")
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 142 ]; then why="timed out after ${CAP}s"; elif [ "$rc" -ne 0 ]; then why="exit status $rc"; fi
+  if [ "$bad" -gt 0 ]; then why="${why:+$why, }$bad FAIL or CRASH lines"; fi
+  if [ -z "$line" ]; then why="${why:+$why, }no summary line"; fi
+  ran=$((ran+1)); echo "$name: ${line:-no result} ($((SECONDS-t0))s)"
+  if [ -n "$why" ]; then fails=$((fails+1)); failed="$failed $name"; echo "  FAILED $name: $why. Full output: $log"; grep -aE "^FAIL|CRASH" "$log" | head -20 | cut -c1-400 | sed 's/^/  /'; fi
+  # Some older suites print page errors without counting them. Show them; they do not fail the run.
+  if grep -aq "^ERRORS:" "$log" && ! grep -aqE "^ERRORS: *none" "$log"; then echo "  WARN $name printed page errors. See $log"; fi; }
 run harness $S/harness.js $O/mark.html $O/o_h
 run hub $S/harness_hub.js $O/mark.html $O/o_hub
 run page-mark $S/harness_page.js $O/mark.html $O/o_pm
@@ -63,4 +78,7 @@ run hosted $S/harness_hosted.js $O/hosted.html $O/o_hstd
 run setup $S/harness_setup.js $O/setup.html $O/setup-composio.html $O/setup-native.html $O/setup-bare.html $O/setup-xss.html $O/o_setup
 run app $S/harness_app.js $O/o_app
 run serverpages $S/harness_serverpages.js $O/o_serverpages
-echo "suites with failures: $fails"; exit $((fails > 0))
+for n in "$@"; do [[ "$KNOWN" == *" $n "* ]] || { echo "NO SUCH SUITE $n"; broken=$((broken+1)); }; done
+[ "$ran" -gt 0 ] || [ "$broken" -gt 0 ] || { echo "NO SUITE RAN"; broken=$((broken+1)); }
+echo "suites run: $ran"; [ "$broken" -eq 0 ] || echo "other failures (install, build, unknown suite): $broken"
+echo "suites with failures: $fails${failed:+ ($failed )}"; exit $(( (fails + broken) > 0 ))
