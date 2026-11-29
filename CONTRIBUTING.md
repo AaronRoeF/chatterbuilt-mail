@@ -67,12 +67,10 @@ The build copies `.openai/hosting.json`, which is git-ignored. If you don't have
 **The page suites** (`tests/page/`). They drive the built page in Chromium with made-up data. Playwright is pinned in `tests/page/package.json`. Install it and its Chromium once:
 
 ```bash
-cd tests/page
-npm ci
-npx playwright install chromium
+(cd tests/page && npm ci && npx playwright install chromium)
 ```
 
-On Linux, `npx playwright install --with-deps chromium` also installs the system libraries Chromium needs. Then, from anywhere in the repo:
+The parentheses keep your shell at the repository root. On Linux, `npx playwright install --with-deps chromium` also installs the system libraries Chromium needs. Then, from the repository root:
 
 ```bash
 bash tests/page/run-all.sh             # every suite, about 25 minutes
