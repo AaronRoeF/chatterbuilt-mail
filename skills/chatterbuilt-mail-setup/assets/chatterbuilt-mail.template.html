@@ -3425,9 +3425,11 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         else notes.push("no open times in the next week");
       } catch (e) { toast(esc(mcpCopy(e, CAL)), "err", 7000); }
     }
-    const cx = state.ctx[(t && (t._id || t.id)) || state.selectedId] || state.ctx[state.selectedId];
+    // This thread's own context and nothing else. Pre-draft drafts threads that aren't open, and the open thread's
+    // brief is about someone else.
+    const cx = state.ctx[(t && (t._id || t.id)) || state.selectedId];
     if (featOn("context") && $("ctxChk").checked && cx && cx.text && !/^(Nothing relevant|Couldn't)/i.test(cx.text)) { parts.push("What " + OWNER + "'s other systems say about this person and topic. Use it to be accurate and specific (dates, commitments, who is doing what). Don't mention the tools or that you looked anything up:\n" + cx.text); notes.push("used " + cx.used.join(", ")); }
-    const wb = state.web[(t && (t._id || t.id)) || state.selectedId] || state.web[state.selectedId];
+    const wb = state.web[(t && (t._id || t.id)) || state.selectedId];
     if (featOn("more") && $("webChk").checked && wb && wb.text && !/^(Nothing relevant|Couldn't)/i.test(wb.text)) { parts.push("Public web information about this person and their company. It may be out of date or about someone else, so use it lightly, only where it helps, and never say you looked them up:\n" + wb.text.replace(/\[\d{1,2}\]/g, "")); notes.push("used web context"); }
     return { text: parts.length ? "\n\n" + parts.join("\n\n") : "", notes: notes };
   }

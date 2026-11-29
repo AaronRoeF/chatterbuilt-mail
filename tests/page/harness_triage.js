@@ -12,7 +12,7 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
   const pg = await ctx.newPage(); pg.on('pageerror', (e) => errs.push(e.message));
   await pg.addInitScript(fake);
-  await pg.addInitScript(() => { const u = window.claude.use; window.__prompts = []; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { window.__prompts.push(typeof inp === 'string' ? inp : JSON.stringify(inp)); return x(inp, o); }; Object.assign(f, x); return f; }; });
+  const tap = () => { const u = window.claude.use; window.__prompts = []; window.claude.use = async (n) => { const x = await u(n); if (n !== 'sample' || !x) return x; const f = async (inp, o) => { window.__prompts.push(typeof inp === 'string' ? inp : JSON.stringify(inp)); return x(inp, o); }; Object.assign(f, x); return f; }; }; await pg.addInitScript(tap);
   await pg.goto('file://' + page); await pg.waitForTimeout(2200);
   const calls = () => pg.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail').map((c) => ({ tool: c.tool, input: c.input })));
   const writes = async () => (await calls()).filter((c) => /label_thread|unlabel_thread|create|send|reply|forward|trash/.test(c.tool));
@@ -83,6 +83,21 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   await clear(); await pg.click('.toast [data-undo]'); await pg.waitForTimeout(1200);
   w = await writes();
   ok('Undo puts both back in the inbox', ['t5', 't7'].every((id) => w.some((c) => c.tool === 'label_thread' && c.input.threadId === id && c.input.labelIds.includes('INBOX'))), JSON.stringify(w));
+  // Pre-draft writes each thread's options from that thread's own context. Dana's thread is open with a brief and web
+  // context; Priya's has neither, and her options must not be written from Dana's.
+  const c2 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p2 = await c2.newPage(); p2.on('pageerror', (e) => errs.push(e.message));
+  await p2.addInitScript(fake); await p2.addInitScript(tap); await p2.goto('file://' + page); await p2.waitForTimeout(2200);
+  await p2.click('.thread[data-id="t1"]'); await p2.waitForTimeout(2600);
+  await p2.click('[data-ctx="more"]'); await p2.waitForTimeout(2600);
+  await p2.evaluate(() => { const c = document.getElementById('compose'); if (c.classList.contains('folded')) document.getElementById('composeTog').click(); }); await p2.click('label:has(#webChk)');
+  await p2.click('#triageBtn'); await p2.waitForTimeout(1600); await p2.click('#list [data-bulk="predraft"]');
+  await p2.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /^Pre-drafted \d/.test(t.textContent)), null, { timeout: 30000 }).catch(() => {});
+  const pd = (await p2.evaluate(() => window.__prompts)).filter((p) => p.includes('put the replies inside the JSON'));
+  const forDana = pd.find((p) => p.includes('From: Dana Ruiz')) || '', forPriya = pd.find((p) => p.includes('From: Priya Shah')) || '';
+  ok('Pre-draft uses the open thread\'s brief and web context for that thread', forDana.includes('other systems say') && forDana.includes('sponsor deck') && forDana.includes('Public web information'), forDana.slice(0, 120));
+  ok('a thread with no brief isn\'t drafted from the open thread\'s', !!forPriya && !forPriya.includes('other systems say') && !forPriya.includes('sponsor deck'), (/other systems say[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
+  ok('or from the open thread\'s web context', !!forPriya && !forPriya.includes('Public web information'), (/Public web information[^\n]*\n[^\n]*/.exec(forPriya) || [''])[0].slice(-120));
+  await c2.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

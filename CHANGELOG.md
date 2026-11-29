@@ -4,6 +4,7 @@
 
 ### Fixed
 - The experimental ChatGPT panel now rejects tool results before its host handshake and pins messages to the parent’s HTTPS origin. Its local preview uses HTTPS and serves MCP results only as JSON with HTML delimiters escaped.
+- **Pre-draft no longer borrows the open thread's context.** A thread with no brief of its own was drafted with the brief (and web context) of whichever thread was open, which is about someone else. Each thread now uses only its own.
 
 ### Added
 - **A context source can set `maxChars`.** Trimmed JSON sent into the brief is still cut at 3,500 characters. A smaller `maxChars` cuts that one source sooner. Leave it unset and the cap stays 3,500.
