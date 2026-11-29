@@ -38,6 +38,8 @@ Run the checks for the part you changed before you open the pull request. None o
 
 You need Node 22, 24 or 26, and Python 3. `server/package.json` allows Node 20, but the server's test runner (vitest 5) needs 22.12 or newer. The server's dev listener and one ChatGPT panel test call `openssl` to make a throwaway certificate. macOS and most Linux systems already have it.
 
+Each block below starts and ends at the repository root, so they can be run in any order.
+
 **The server** (`server/`). The tests use an in-process database and a fake mailbox:
 
 ```bash
@@ -60,6 +62,7 @@ cd integrations/chatgpt
 node --test test/*.test.mjs
 node scripts/build.mjs
 node scripts/validate-artifact.mjs
+cd ../..
 ```
 
 The build copies `.openai/hosting.json`, which is git-ignored. If you don't have one, copy the example first: `cp .openai/hosting.example.json .openai/hosting.json`.
