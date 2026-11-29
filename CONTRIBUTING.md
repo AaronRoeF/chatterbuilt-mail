@@ -32,6 +32,57 @@ Ground rules:
 - **Nothing happens without a click.** Anything that sends, moves, files or writes elsewhere needs the user's OK, and read-only mode must block it.
 - **Docs are plain Markdown,** written plainly. "open source" is two words, no hyphen.
 
+## Develop and test
+
+Run the checks for the part you changed before you open the pull request. None of them needs a real account, a password or an API key. GitHub runs the first two, and builds the page from every config, on each pull request.
+
+You need Node 22, 24 or 26, and Python 3. `server/package.json` allows Node 20, but the server's test runner (vitest 5) needs 22.12 or newer. The server's dev listener and one ChatGPT panel test call `openssl` to make a throwaway certificate. macOS and most Linux systems already have it.
+
+**The server** (`server/`). The tests use an in-process database and a fake mailbox:
+
+```bash
+cd server
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+cd ..
+node scripts/hosted/smoke.mjs
+```
+
+The smoke script reads `server/dist`, so build first.
+
+**The ChatGPT panel** (`integrations/chatgpt/`). Nothing to install:
+
+```bash
+cd integrations/chatgpt
+node --test test/*.test.mjs
+node scripts/build.mjs
+node scripts/validate-artifact.mjs
+```
+
+The build copies `.openai/hosting.json`, which is git-ignored. If you don't have one, copy the example first: `cp .openai/hosting.example.json .openai/hosting.json`.
+
+**The page suites** (`tests/page/`). They drive the built page in Chromium with made-up data. Playwright is pinned in `tests/page/package.json`. Install it and its Chromium once:
+
+```bash
+cd tests/page
+npm ci
+npx playwright install chromium
+```
+
+On Linux, `npx playwright install --with-deps chromium` also installs the system libraries Chromium needs. Then, from anywhere in the repo:
+
+```bash
+bash tests/page/run-all.sh             # every suite, about 25 minutes
+bash tests/page/run-all.sh cache bar   # only the suites you name
+```
+
+It builds the test pages, runs each suite, and exits non-zero if any check fails. Each suite's full output is kept in `tests/page/out/logs/`. It needs nothing extra on macOS. Three suites (`hosted`, `app` and `serverpages`) use the server, so they install and build `server/` themselves.
+
+GitHub does not run the page suites on every pull request, because they take that long. They run when a pull request carries the `page-harness` label, or when the Page suites workflow is started by hand.
+
 ## Add another email platform
 
 Chatterbuilt Mail is built on Gmail because that's where my mail lives. The page reaches Gmail only through these connector tools, all called through `call(GMAIL, …)`:
