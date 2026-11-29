@@ -2784,7 +2784,12 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     if (n.do === "task") renderList();
     rowAction(id, n.do, el);
   }
-  function dropProposals(ids) { const s = new Set(ids); const before = state.queue.length; state.queue = state.queue.filter((p) => !s.has(p.threadId)); if (state.queue.length !== before) updateReviewBadge(); }
+  // Review may be open when a suggestion is dropped: its row goes too, so the list shows only what Apply can act on.
+  function dropProposals(ids) {
+    const s = new Set(ids); const before = state.queue.length; state.queue = state.queue.filter((p) => !s.has(p.threadId)); if (state.queue.length === before) return;
+    updateReviewBadge(); const rows = [...document.querySelectorAll("[data-rv]")].filter((c) => s.has(c.dataset.rv)); rows.forEach((c) => c.closest(".mitem").remove());
+    if (rows.length) $("modalTitle").textContent = "Review (" + document.querySelectorAll("[data-rv]").length + ")";
+  }
   function dismissNext(id) {
     const tri = state.triage[id]; const n = tri && tri.next; if (!n) return;
     const t = state.threads.find((x) => x.id === id); const m = (t && t.messages && t.messages[0]) || {};
@@ -3591,7 +3596,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     openModal("Review (" + state.queue.length + ")",
       '<p class="note">Nothing has changed yet. Untick anything you want left alone, then apply. Undo puts it all back. What you untick teaches it what not to suggest.</p>'
       + '<div class="mrow"><button class="btn sm" id="rvAll" type="button">Select all</button><button class="btn sm" id="rvNone" type="button">Select none</button></div>'
-      + '<div class="mlist">' + state.queue.map((p, i) => '<label class="mitem"><input type="checkbox" data-rv="' + i + '" checked><span class="t">' + esc(opLabel(p)) + ' \u00b7 ' + esc(p.subject) + '</span><span class="pill">' + esc(p.source) + '</span><span class="d">' + esc(p.from) + (p.why ? " \u00b7 " + esc(p.why) : "") + '</span></label>').join("") + '</div>'
+      + '<div class="mlist">' + state.queue.map((p) => '<label class="mitem"><input type="checkbox" data-rv="' + esc(p.threadId) + '" checked><span class="t">' + esc(opLabel(p)) + ' \u00b7 ' + esc(p.subject) + '</span><span class="pill">' + esc(p.source) + '</span><span class="d">' + esc(p.from) + (p.why ? " \u00b7 " + esc(p.why) : "") + '</span></label>').join("") + '</div>'
       + '<div class="mrow mfoot"><button class="btn primary" id="rvApply" type="button" data-mut>Apply selected</button><button class="btn ghost" id="rvClear" type="button">Discard all</button><span class="note" id="rvNote"></span></div>', "wide");
     $("rvAll").addEventListener("click", () => document.querySelectorAll("[data-rv]").forEach((c) => { c.checked = true; }));
     $("rvNone").addEventListener("click", () => document.querySelectorAll("[data-rv]").forEach((c) => { c.checked = false; }));
@@ -3599,9 +3604,10 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     $("rvClear").addEventListener("click", () => { recordRejects(state.queue); state.queue = []; updateReviewBadge(); closeModal(); toast("Discarded. Nothing was changed.", "", 3500); });
   }
   async function applyReview() {
-    const boxes = [...document.querySelectorAll("[data-rv]")];
-    const picked = boxes.filter((c) => c.checked).map((c) => state.queue[+c.dataset.rv]);
-    const skipped = boxes.filter((c) => !c.checked).map((c) => state.queue[+c.dataset.rv]);
+    // A box names its thread, not its place in the queue: the queue can lose a suggestion while Review is open.
+    const boxes = [...document.querySelectorAll("[data-rv]")]; const of = (c) => state.queue.find((p) => p.threadId === c.dataset.rv);
+    const picked = boxes.filter((c) => c.checked).map(of).filter(Boolean);
+    const skipped = boxes.filter((c) => !c.checked).map(of).filter(Boolean);
     if (!picked.length) { $("rvNote").textContent = "Tick at least one, or Discard all."; return; }
     if (state.readOnly) { $("rvNote").className = "note err"; $("rvNote").textContent = mcpCopy({ code: "read_only" }); return; }
     $("rvApply").disabled = true; const ops = []; let err = null;

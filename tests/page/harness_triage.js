@@ -119,7 +119,8 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   // A rule's suggestion is for the thread as the rule read it, whether or not Triage ever ran. Both Stripe receipts match
   // a rule when the list loads; a newer message on one of them takes its suggestion out of Review.
   const c4 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p4 = await c4.newPage(); p4.on('pageerror', (e) => errs.push(e.message));
-  await p4.addInitScript(fake); await p4.addInitScript(() => { try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r1', text: 'Receipts from Stripe', from: 'receipts@stripe.example', op: 'archive' }])); } catch (e) {} });
+  const stripeRule = () => { try { localStorage.setItem('cm.rules', JSON.stringify([{ id: 'r1', text: 'Receipts from Stripe', from: 'receipts@stripe.example', op: 'archive' }])); } catch (e) {} };
+  await p4.addInitScript(fake); await p4.addInitScript(stripeRule);
   await p4.goto('file://' + page); await p4.waitForTimeout(2600);
   ok('rules queue both receipts in Review, with no Triage run', (await p4.textContent('#reviewCount')) === '2' && !(await p4.$('#list .lsec')), await p4.textContent('#reviewCount'));
   await p4.evaluate(() => { window.__newer = { t4: 'mt4b' }; document.querySelectorAll('.toast').forEach((t) => t.remove()); });
@@ -143,6 +144,20 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   await p5.evaluate(() => window.__rulesGo && window.__rulesGo()); await p5.waitForTimeout(600);
   ok('a rule answer that arrives after new mail on its thread is not queued', held && (await p5.textContent('#reviewCount')) === '0', 'rule check held: ' + held + ', Review: ' + (await p5.textContent('#reviewCount')));
   await c5.close();
+  // Review open while the list updates. The suggestion for t4 is ticked, t7's is unticked, then t4 gets new mail and
+  // its suggestion is dropped: its row leaves the open list, and Apply goes by thread, not by place in the queue.
+  // (Refresh is pressed from script because the modal covers it. A reply that finishes sending updates the list too.)
+  const c6 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p6 = await c6.newPage(); p6.on('pageerror', (e) => errs.push(e.message));
+  await p6.addInitScript(fake); await p6.addInitScript(stripeRule); await p6.goto('file://' + page); await p6.waitForTimeout(2600);
+  await p6.click('#toolsBtn'); await p6.click('#reviewBtn'); await p6.waitForTimeout(200);
+  await (await p6.$$('[data-rv]'))[1].uncheck();
+  await p6.evaluate(() => { window.__newer = { t4: 'mt4b' }; window.__calls = []; document.getElementById('refreshBtn').click(); }); await p6.waitForTimeout(1500);
+  const rv6 = await p6.$$eval('[data-rv]', (x) => x.map((c) => c.checked));
+  ok('a suggestion dropped while Review is open leaves the open list', rv6.length === 1 && rv6[0] === false && (await p6.textContent('#modalTitle')) === 'Review (1)', JSON.stringify(rv6) + ' ' + (await p6.textContent('#modalTitle')));
+  await p6.click('#rvApply'); await p6.waitForTimeout(900);
+  const w6 = await p6.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId));
+  ok('Apply leaves the suggestion that was unticked alone', w6.length === 0 && (await p6.textContent('#reviewCount')) === '1', w6.join(', ') + ' | Review: ' + (await p6.textContent('#reviewCount')));
+  await c6.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });
