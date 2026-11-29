@@ -46,6 +46,8 @@ const fake = () => {
         if (tool === 'list_drafts') return P(DRAFTS);
         if (tool === 'list_labels') return P({ labels: labels });
         if (tool === 'create_label') { const l = { labelId: 'L' + (labels.length + 10), name: input.displayName, labelType: 'USER' }; labels.push(l); return P(l); }
+        // window.__slowSend: a send takes this many ms, long enough to open another thread while it goes out
+        if (window.__slowSend && (tool === 'reply' || tool === 'send_message')) await new Promise((r) => setTimeout(r, window.__slowSend));
         return P({ id: 'ok' });
       }
       if (server === 'Fireflies') return P(FIREFLIES);
@@ -236,6 +238,29 @@ const fake = () => {
   ok('phone: context renders inline (no side panel)', !(await mp.isVisible('#side')) && (await mp.textContent('#ctxBox')).includes('registration list'));
   ok('phone: More context button in the inline card', await mp.isVisible('#ctxBox [data-ctx="more"]'));
   await mp.screenshot({ path: path.join(OUT, '23-phone-context.png') });
+
+  // Open another thread while a reply is still sending: the reminder and the draft clean-up belong to the thread the
+  // reply went to, and the thread now open keeps its reply box.
+  const rc2 = await b.newContext({ viewport: { width: 1360, height: 900 } });
+  const rp = await rc2.newPage(); rp.on('pageerror', (e) => errs.push('send-race pageerror: ' + e.message));
+  await rp.addInitScript(fake); await rp.goto('file://' + page); await rp.waitForTimeout(1200);
+  const unfold = () => rp.evaluate(() => { const c = document.getElementById('compose'); if (c.classList.contains('folded')) document.getElementById('composeTog').click(); });
+  await rp.click('.thread[data-id="1a1825d9959a8e72"]'); await rp.waitForTimeout(900); await unfold();
+  await rp.click('#dLoad'); await rp.click('label:has(#remindChk)');
+  await rp.click('#sendBtn'); await rp.waitForTimeout(400);
+  await rp.evaluate(() => { window.__calls = []; window.__slowSend = 1500; }); await rp.click('#confirmSend'); await rp.waitForTimeout(150);
+  await rp.click('.thread[data-id="1a18f3d582c64d06"]'); await rp.waitForTimeout(500); await unfold();
+  await rp.fill('#body', 'Half a reply to Riley');
+  ok('another thread opens while the reply is still sending', (await rp.textContent('#subject')).includes('Lunch & Learn') && !(await rp.evaluate(() => window.__calls)).some((c) => c.tool === 'label_thread' || c.tool === 'delete_draft'));
+  await rp.waitForTimeout(2200);
+  const sr = await rp.evaluate(() => window.__calls);
+  ok('the reply went to the thread it was written on', sr.filter((c) => c.tool === 'reply').length === 1 && sr.find((c) => c.tool === 'reply').input.messageId === 'h2', JSON.stringify(sr.filter((c) => c.tool === 'reply').map((c) => c.input.messageId)));
+  ok('its loaded Gmail draft is still deleted', sr.some((c) => c.tool === 'delete_draft' && c.input.draftId === 'r7945232869793118455'), sr.filter((c) => c.tool === 'delete_draft').length + ' delete_draft calls');
+  const lt = sr.filter((c) => c.tool === 'label_thread').map((c) => c.input.threadId);
+  ok('the reminder lands on that thread, not the one now open', lt.length === 1 && lt[0] === '1a1825d9959a8e72', JSON.stringify(lt));
+  ok('the thread now open keeps its reply box', (await rp.inputValue('#body')) === 'Half a reply to Riley' && (await rp.textContent('#subject')).includes('Lunch & Learn'), JSON.stringify(await rp.inputValue('#body')));
+  ok('Remind me is unticked once the reminder is set', !(await rp.isChecked('#remindChk')));
+  await rc2.close();
 
   console.log(results.join('\n'));
   console.log('ERRORS:', errs.length ? '\n' + errs.join('\n') : 'none');

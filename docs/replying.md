@@ -129,6 +129,7 @@ With the Gmail connector there's one account and no aliases to pick, so the menu
   ![Cc and Bcc above the reply: two people added, with suggestions from the address book](images/cc-bcc.webp)
 - **Remind me in N days:** if nobody answers by then, the thread comes back to your inbox. See [following-up.md](following-up.md).
 - **Drafts waiting in Gmail:** when a thread already has a Gmail draft, a banner offers **Load it**. Sending then replaces that draft, so you don't end up with a stray copy.
+- **While a reply is sending:** you can open another thread. The reminder and the removal of the loaded draft still go to the thread you replied on, and the thread you opened keeps whatever is in its reply box.
 - **Send** always asks you to confirm.
 
 ## What it touches

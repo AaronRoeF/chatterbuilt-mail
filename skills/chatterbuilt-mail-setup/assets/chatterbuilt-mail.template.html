@@ -3020,6 +3020,9 @@ body.drafts-mode #triageBtn { visibility: hidden; }
   async function sendReply() {
     const last = lastMessage(); const body = $("body").value.trim();
     if (!last || !body || state.sending) return;
+    // Kept from before the send. You can open another thread while it goes out, and the reminder and the draft
+    // clean-up still belong to this one.
+    const id = state.selectedId, was = { thread: state.thread, draftId: state.loadedDraftId, remind: featOn("snooze") && $("remindChk").checked ? ymd(Date.now() + (+$("remindDays").value || 3) * 864e5) : "" };
     state.sending = true; $("confirmBox").hidden = true; $("sendBtn").disabled = true; note("Sending…");
     try {
       const own = isOwn(last); const to = own ? counterpart(last) : [emailOf(last.sender)];
@@ -3031,11 +3034,13 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         if (!to.length) throw { code: "tool_error", message: "there's no one to follow up with on this thread" };
         await call(GMAIL, "send_message", Object.assign({ to: to, subject: /^re:/i.test(last.subject || "") ? last.subject : "Re: " + (last.subject || ""), body: body, replyToMessageId: last.id, includeSignature: featOn("signature") && sigOn() }, rcptExtras(last), state.attachments.length ? { attachments: attPayload() } : {}), { cache: false });
       } else await call(GMAIL, "reply", Object.assign({ messageId: last.id, body: body, replyAll: $("replyAll").checked, includeSignature: featOn("signature") && sigOn() }, rcptExtras(last), state.attachments.length ? { attachments: attPayload() } : {}), { cache: false });
-      recordDraftOutcome(state.selectedId, body, to[0]); delete state.variants[state.selectedId];
-      const after = await afterSend(state.selectedId);
-      const sentMsg = "Sent" + (after.length ? "; " + after.join(", ") : "") + "."; note(sentMsg, "ok"); toast(esc(sentMsg), after.some((x) => /^couldn't|didn't/.test(x)) ? "err" : "ok", after.length ? 9000 : 4000); $("body").value = ""; resetRcpts();
+      recordDraftOutcome(id, body, to[0]); delete state.variants[id];
+      const after = await afterSend(id, was);
+      const sentMsg = "Sent" + (after.length ? "; " + after.join(", ") : "") + "."; toast(esc(sentMsg), after.some((x) => /^couldn't|didn't/.test(x)) ? "err" : "ok", after.length ? 9000 : 4000);
+      if (state.selectedId === id) { note(sentMsg, "ok"); $("body").value = ""; resetRcpts(); }
       try { await invalGmail(); } catch {}
-      openThread(state.selectedId); loadThreads(false); // your own reply updates the list now, like archive and move
+      if (state.selectedId === id) openThread(id); // another thread opened meanwhile keeps its reply box
+      loadThreads(false); // your own reply updates the list now, like archive and move
     } catch (e) {
       const amb = e && (e.code === "server_unavailable" || e.code === "upstream_error");
       note(mcpCopy(e, GMAIL) + (amb ? " Check your Sent folder before sending again." : ""), "err");
@@ -5339,12 +5344,13 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     box.innerHTML = '<div class="banner ok draftready"><strong>A draft is waiting in Gmail.</strong> <span class="note">' + esc(draftText(full).slice(0, 140)) + '…</span><span class="mrow"><button type="button" class="btn sm primary" id="dLoad">Load it</button>' + (d.viewUrl ? '<a class="btn sm ghost" href="' + esc(d.viewUrl) + '" target="_blank" rel="noopener">Open in Gmail ↗</a>' : "") + '</span></div>';
     $("dLoad").addEventListener("click", () => { openCompose(); $("body").value = draftText(full); state.aiDraft[state.selectedId] = $("body").value; state.loadedDraftId = d.id; box.innerHTML = ""; note("Loaded the Gmail draft. Sending replaces it."); $("body").focus(); });
   }
-  async function afterSend(threadId) {
+  // was: the thread, its loaded Gmail draft and the reminder date as they were when Send was pressed (see sendReply).
+  async function afterSend(threadId, was) {
     const msgs = [];
-    try { msgs.push(...await runThen(threadId, state.thread)); } catch { msgs.push("the follow-ups didn't run"); }
-    if (state.loadedDraftId) { const ld = (state.draftMap[threadId] && state.draftMap[threadId].id === state.loadedDraftId && state.draftMap[threadId]) || { id: state.loadedDraftId, threadId: threadId }; try { await call(GMAIL, "delete_draft", Object.assign({ draftId: state.loadedDraftId }, draftAcct(ld)), { cache: false }); dropDraftLocally(ld); msgs.push("removed the old Gmail draft"); } catch (e) { msgs.push("the old Gmail draft is still there"); } state.loadedDraftId = null; }
-    if (featOn("snooze") && $("remindChk").checked) { try { await remindThread(threadId, ymd(Date.now() + (+$("remindDays").value || 3) * 864e5)); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } $("remindChk").checked = false; }
-    state.attachments = []; renderAtt();
+    try { msgs.push(...await runThen(threadId, was.thread)); } catch { msgs.push("the follow-ups didn't run"); }
+    if (was.draftId) { const ld = (state.draftMap[threadId] && state.draftMap[threadId].id === was.draftId && state.draftMap[threadId]) || { id: was.draftId, threadId: threadId }; try { await call(GMAIL, "delete_draft", Object.assign({ draftId: was.draftId }, draftAcct(ld)), { cache: false }); dropDraftLocally(ld); msgs.push("removed the old Gmail draft"); } catch (e) { msgs.push("the old Gmail draft is still there"); } if (state.loadedDraftId === was.draftId) state.loadedDraftId = null; }
+    if (was.remind) { try { await remindThread(threadId, was.remind); msgs.push("reminder set"); } catch (e) { msgs.push("couldn't set the reminder"); } $("remindChk").checked = false; }
+    if (state.selectedId === threadId) { state.attachments = []; renderAtt(); }
     return msgs;
   }
 
