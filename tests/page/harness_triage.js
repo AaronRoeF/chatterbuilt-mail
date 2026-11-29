@@ -112,9 +112,13 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   ok('new mail on a read thread takes it out of Worth reading', (await under('Worth reading')) === '', await under('Worth reading'));
   ok('both go back to Not sorted yet, with no next step', (await under('Not sorted yet')) === 't6,t8' && !(await p3.$('.thread[data-id="t8"] .nxgo')) && !(await p3.$('.thread[data-id="t6"] .nxgo')), await under('Not sorted yet'));
   ok('the stale tidy-up leaves Review', (await p3.textContent('#reviewCount')) === '2', await p3.textContent('#reviewCount'));
+  ok('the row shows the new message, not the one before it', (await p3.textContent('[data-prev="t8"]')).includes('A newer message'), await p3.textContent('[data-prev="t8"]'));
   await p3.evaluate(() => { window.__calls = []; }); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(200); await p3.click('#list [data-bulk="clear"]'); await p3.waitForTimeout(1500);
   const w3 = (await p3.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId)));
   ok('Clear leaves the thread with new mail in the inbox', w3.some((x) => x === 'unlabel_thread t5') && !w3.some((x) => / t8$| t6$/.test(x)), w3.join(', '));
+  await p3.evaluate(() => { window.__prompts = []; }); await p3.click('#triageBtn'); await p3.waitForTimeout(1600);
+  const row8 = (/\{"id":"t8"[^}]*\}/.exec(await p3.evaluate(() => window.__prompts.find((p) => p.includes('You triage their inbox')) || '')) || [''])[0];
+  ok('Triage again is given the new message to read', row8.includes('A newer message'), row8.slice(0, 220));
   await c3.close();
   // A rule's suggestion is for the thread as the rule read it, whether or not Triage ever ran. Both Stripe receipts match
   // a rule when the list loads; a newer message on one of them takes its suggestion out of Review.
@@ -158,6 +162,20 @@ fs.writeFileSync(page, '<!doctype html><html><head><meta charset="utf-8"><meta n
   const w6 = await p6.evaluate(() => window.__calls.filter((c) => c.server === 'Gmail' && /label_thread/.test(c.tool)).map((c) => c.tool + ' ' + c.input.threadId));
   ok('Apply leaves the suggestion that was unticked alone', w6.length === 0 && (await p6.textContent('#reviewCount')) === '1', w6.join(', ') + ' | Review: ' + (await p6.textContent('#reviewCount')));
   await c6.close();
+  // A preview that was being fetched when new mail arrived answers late, with the older message: it must not replace
+  // the newer preview. (The first read of t5 is held here until the list has refreshed.)
+  const c7 = await b.newContext({ viewport: { width: 1280, height: 860 } }); const p7 = await c7.newPage(); p7.on('pageerror', (e) => errs.push(e.message));
+  await p7.addInitScript(fake); await p7.addInitScript(() => {
+    const u = window.claude.use; let held = false;
+    window.claude.use = async (n) => { const x = await u(n); if (n !== 'mcp') return x; return Object.assign({}, x, { async callTool(s, t, i, o) { const r = await x.callTool(s, t, i, o); if (t === 'get_thread' && i.threadId === 't5' && !held) { held = true; await new Promise((go) => { window.__prevGo = go; }); } return r; } }); };
+  });
+  await p7.goto('file://' + page); await p7.waitForTimeout(2600);
+  const held7 = await p7.evaluate(() => typeof window.__prevGo === 'function');
+  await p7.evaluate(() => { window.__newer = { t5: 'mt5b' }; }); await p7.click('#refreshBtn'); await p7.waitForTimeout(1500);
+  const fresh7 = await p7.textContent('[data-prev="t5"]');
+  await p7.evaluate(() => window.__prevGo && window.__prevGo()); await p7.waitForTimeout(500);
+  ok('a late answer for the older message does not replace the newer preview', held7 && fresh7.includes('A newer message') && (await p7.textContent('[data-prev="t5"]')).includes('A newer message'), 'held: ' + held7 + ' | after refresh: ' + fresh7.slice(0, 40) + ' | after the late answer: ' + (await p7.textContent('[data-prev="t5"]')).slice(0, 40));
+  await c7.close();
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); console.log(res.join('\n')); console.log('PASSED ' + res.filter((x) => x.startsWith('PASS')).length + ' of ' + res.length);
 })().catch((e) => { console.log(results_dump()); console.log('CRASH', e.message.slice(0, 600)); process.exit(1); });

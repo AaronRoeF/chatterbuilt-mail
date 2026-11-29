@@ -2076,6 +2076,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
         const id = todo[i++];
         try {
           const hit = await tcGet(id, false); const p = hit ? hit.t : await fetchThread(id, { full: cacheOn() && fmtOn() });
+          if (run !== state.previewRun) return; // the list has updated since this was asked for: the newer pass fetches it again
           state.preview[id] = makePreview(p);
           const ms = (p && p.messages) || []; const last = ms[ms.length - 1]; const t = state.threads.find((x) => x.id === id); const sm = t && t.messages && t.messages[0];
           if (sm && last) {
@@ -2084,7 +2085,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
             const row = list.querySelector('.thread[data-id="' + CSS.escape(id) + '"]');
             if (row) { const w = row.querySelector(".when"); if (w && !w.textContent) w.textContent = fmtDate(sm.date); row.classList.toggle("unread", sm.labelIds.includes("UNREAD")); }
           }
-        } catch (e) { state.preview[id] = ""; if (e && (e.code === "needs_reauth" || e.code === "rate_limited")) { i = todo.length; } }
+        } catch (e) { if (run !== state.previewRun) return; state.preview[id] = ""; if (e && (e.code === "needs_reauth" || e.code === "rate_limited")) { i = todo.length; } }
         const el = list.querySelector('[data-prev="' + id + '"]');
         if (el) { el.textContent = state.preview[id] || "(no text)"; el.classList.remove("pending"); }
       }
@@ -2153,6 +2154,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (soft) { const keepOld = (state.pages || 1) > 1, oldTok = state.nextToken0; const m = mergeFresh(state.threads, threads, !more || !keepOld); threads = m.threads; if (m.kept) { more = true; if (oldTok) state.nextToken = oldTok; } else state.pages = 1; }
       else if (!append) state.pages = 1;
       if (append) state.pages = (state.pages || 1) + 1;
+      // A preview is of a thread's newest message: when the list brings a newer one, the old preview goes and is fetched again.
+      threads.forEach((t) => { const o = state.threads.find((x) => x.id === t.id); if (o && lastId(o) !== lastId(t)) delete state.preview[t.id]; });
       state.threads = append ? state.threads.concat(threads) : threads; dropStaleTriage();
       state.hasMore = !!more; if (append || !soft || (state.pages || 1) === 1) state.nextToken0 = state.nextToken;
       $("moreBtn").hidden = !state.hasMore;
