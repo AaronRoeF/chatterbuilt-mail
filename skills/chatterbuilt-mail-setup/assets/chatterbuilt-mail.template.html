@@ -3854,7 +3854,8 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (all.length >= 50) { try { all = all.concat((await nextPage(q, all, { pageSize: 50, view: "THREAD_VIEW_SUMMARY" })).threads); } catch {} }
       all.forEach((t) => {
         const m = (t.messages && t.messages[0]) || {}; const a = emailOf(m.sender).toLowerCase(); if (!a || isMe(a)) return;
-        const g = groups[a] || (groups[a] = { addr: a, name: nameOf(m.sender), count: 0, sample: t.id, subject: m.subject || "" }); g.count++;
+        // acct: the account the sample thread is in (All inboxes), so an unsubscribe email goes from the address they write to
+        const g = groups[a] || (groups[a] = { addr: a, name: nameOf(m.sender), count: 0, sample: t.id, acct: t.acct || m.acct, subject: m.subject || "" }); g.count++;
       });
       sweep = Object.values(groups).sort((a, b) => b.count - a.count);
       if (!$("swNote")) return;
@@ -3894,7 +3895,7 @@ body.drafts-mode #triageBtn { visibility: hidden; }
     if (state.readOnly) { btn.after(" " + mcpCopy({ code: "read_only" })); return; }
     if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.classList.add("primary"); btn.textContent = "Confirm: send unsubscribe email"; return; }
     btn.disabled = true; btn.textContent = "Sending…";
-    try { await call(GMAIL, "send_message", { to: [g.unsub.mailto.to], subject: g.unsub.mailto.subject, body: g.unsub.mailto.body }, { cache: false }); btn.textContent = "Unsubscribe email sent"; btn.classList.remove("primary"); }
+    try { await call(GMAIL, "send_message", Object.assign({ to: [g.unsub.mailto.to], subject: g.unsub.mailto.subject, body: g.unsub.mailto.body }, g.acct ? { acct: g.acct } : {}), { cache: false }); btn.textContent = "Unsubscribe email sent"; btn.classList.remove("primary"); }
     catch (e) { btn.disabled = false; delete btn.dataset.armed; btn.classList.remove("primary"); btn.textContent = "Email " + g.unsub.mailto.to; const amb = e && (e.code === "server_unavailable" || e.code === "upstream_error"); btn.after(" " + mcpCopy(e, GMAIL) + (amb ? " Check Sent before trying again." : "")); }
   }
   async function sweepArchive(i, btn) {
