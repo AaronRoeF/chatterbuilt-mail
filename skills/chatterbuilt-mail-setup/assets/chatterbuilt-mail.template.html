@@ -3345,10 +3345,10 @@ body.drafts-mode #triageBtn { visibility: hidden; }
       if (token !== state.loadToken) return;
       let cand = (p && p.threads) || [], more = cand.length >= 50 || !!(p && p.nextPageToken); const out = []; let i = 0, done = 0, young = 0;
       const consider = (t, last, count) => {
-        if (!last || !isOwn(last) || !counterpart(last).length) return;
+        if (!last || !isOwn(last)) return;
         const age = (Date.now() - new Date(last.date).getTime()) / 864e5;
-        if (age >= state.waitDays) { state.age[t.id] = age; out.push({ id: t.id, acct: t.acct, messageCount: count || t.messageCount || 1, messages: [last], waiting: true, viewUrl: t.viewUrl }); }
-        else if (age < state.waitDays) young++;
+        if (age < state.waitDays) young++; // too recent to count, whoever it went to (a note to yourself included)
+        else if (age >= state.waitDays && counterpart(last).length) { state.age[t.id] = age; out.push({ id: t.id, acct: t.acct, messageCount: count || t.messageCount || 1, messages: [last], waiting: true, viewUrl: t.viewUrl }); }
       };
       async function worker() {
         while (i < cand.length && i - young < 50 && token === state.loadToken) {

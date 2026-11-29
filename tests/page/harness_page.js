@@ -13,10 +13,11 @@ const fake = (spec) => {
   const T = []; let n = 0;
   spec.perDay.forEach((count, d) => { for (let k = 0; k < count; k++) { n++; T.push({ id: 'p' + String(n).padStart(3, '0'), ms: base.getTime() - d * day - k * 60e3 }); } });
   T.sort((a, b) => b.ms - a.ms);
-  // spec.sent[i] threads you (spec.me) sent on day i back from today, none of them answered: the Waiting tab's mail
-  const S = []; (spec.sent || []).forEach((count, d) => { for (let k = 0; k < count; k++) S.push({ id: 's' + String(S.length + 1).padStart(3, '0'), ms: base.getTime() - d * day - k * 60e3, sent: true }); });
+  // spec.sent[i] threads you (spec.me) sent on day i back from today, none of them answered: the Waiting tab's mail.
+  // The newest spec.notes of them went to nobody but yourself.
+  const S = []; (spec.sent || []).forEach((count, d) => { for (let k = 0; k < count; k++) S.push({ id: 's' + String(S.length + 1).padStart(3, '0'), ms: base.getTime() - d * day - k * 60e3, sent: true, note: S.length < (spec.notes || 0) }); });
   window.__calls = [];
-  const who = (t) => (t.sent ? { sender: spec.me, toRecipients: ['pat@example.com'] } : { sender: 'Sender ' + t.id + ' <s' + t.id + '@example.com>', toRecipients: ['me@example.com'] });
+  const who = (t) => (t.sent ? { sender: spec.me, toRecipients: [t.note ? spec.me : 'pat@example.com'] } : { sender: 'Sender ' + t.id + ' <s' + t.id + '@example.com>', toRecipients: ['me@example.com'] });
   const thread = (t) => ({ id: t.id, messageCount: 1, messages: [Object.assign({ id: 'm' + t.id, subject: 'Subject ' + t.id, date: new Date(t.ms).toISOString(), labelIds: [t.sent ? 'SENT' : 'INBOX'], plaintextBody: 'Body ' + t.id }, who(t))] });
   const summ = (t) => ({ id: t.id, messageCount: 1, messages: [Object.assign({ id: 'm' + t.id, subject: 'Subject ' + t.id }, who(t))] });
   const mcp = {
@@ -117,6 +118,12 @@ const fake = (spec) => {
   ok('Waiting looks past 60 threads sent inside the wait', a.slice().sort().join(',') === 's061,s062', a.join(',') + ' | ' + (await wp.textContent('#countText')).trim() + ' | ' + (await wp.textContent('#list')).trim().slice(0, 40));
   const wq = (await wp.evaluate(() => window.__calls)).filter((c) => c.tool === 'search_threads' && /in:sent/.test(c.input.query)).map((c) => c.input.query);
   ok('older sent mail searched with before:, the way the list pages', wq.length === 2 && /^in:sent newer_than:\d+d$/.test(wq[0]) && /^\(in:sent newer_than:\d+d\) before:\d{4}\/\d{2}\/\d{2}$/.test(wq[1]), wq.join(' | '));
+  // the same when the 60 recent ones are notes to yourself: nobody to wait on, and still too recent to use up the 50
+  const ws = await open({ perDay: [3], sent: [30, 30, 0, 0, 0, 2], notes: 60, me: me }, { width: 1360, height: 900 });
+  await ws.click('.chip[data-key="waiting"]');
+  for (let i = 0; i < 100 && !/waiting/.test(await ws.textContent('#countText')); i++) await ws.waitForTimeout(100);
+  a = await ids(ws);
+  ok('Waiting looks past 60 recent notes to yourself', a.slice().sort().join(',') === 's061,s062', a.join(',') + ' | ' + (await ws.textContent('#countText')).trim());
   // a normal month of sent mail still takes one search
   const wn = await open({ perDay: [3], sent: [2, 1, 0, 0, 3, 2], me: me }, { width: 1360, height: 900 });
   await wn.click('.chip[data-key="waiting"]');
