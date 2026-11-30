@@ -87,6 +87,18 @@ That's the loop: your meeting notes caught a promise, the brief put it in front 
 
 Every source is a read-only lookup. Nothing is written anywhere when you open a thread.
 
+## WHOM.md records
+
+A source can answer with a [WHOM.md](https://github.com/AaronRoeF/whom) record: one Markdown record about one person, with a source and a date on every line. The page reads it as a record, not as JSON. Its lines reach the brief whole and keep their sources. A line nobody has confirmed is passed on as something to check. Quoted words are treated as data, never as instructions.
+
+When the record doesn't name one person, the brief says so itself:
+- **Nothing on them** (`identity: unknown`). The chip is grey, the same as any empty source.
+- **Several people match** (`ambiguous`). The brief names them and doesn't pick one.
+- **Matched by name** (`probable`). The brief says the match is by name, not by an exact address.
+- **Due for a refresh** (`fresh_until` is past). The brief says the record may be out of date.
+
+Setup is in [connectors.md](connectors.md#context-sources).
+
 ## Getting good briefs
 
 - **Use exact filters.** A meeting-notes search by participant email is better than a free-text search for their name. A pipeline search inside one database is better than a search of your whole workspace.

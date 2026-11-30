@@ -91,6 +91,7 @@ These are the argument names those connectors took in November 2026. Connectors 
 | `{{subject}}` | Thread subject without Re:/Fwd: |
 | `{{today}}` | Today, YYYY-MM-DD |
 | `{{since90}}` | 90 days ago, YYYY-MM-DD |
+| `{{maxChars}}` | This source's size cap: its `maxChars`, or 3,500. For a tool that takes a size limit, such as `max_chars` on a WHOM.md `whom` tool |
 
 **Skipping a source (`needs`).** A source can list person fields in `needs`. It runs only when every one of them is non-empty for this person, the same rule More context uses. A source with no `needs` always runs.
 
@@ -104,6 +105,23 @@ If every source is skipped, **From your systems** still shows and names what was
 - The rest are trimmed (long text cut, calendar links, meeting URLs, HTML bodies and similar dropped) and sent to the AI, which writes the card. It's told to ignore matches that aren't about this person, their company or the thread, never to merge a lookalike match into this person, and to say what's missing when the reply needs something no source has. More in [context-panel.md](context-panel.md).
 - Each source's trimmed JSON is cut at 3,500 characters before it goes into the brief. Set `maxChars` on a source to a smaller positive number to cut that source sooner. Leave it off, or set 0 or anything above 3,500, and the cap stays 3,500.
 - Results are cached for five minutes. **Refresh** on the card runs them again.
+
+**WHOM.md records.** [WHOM.md](https://github.com/AaronRoeF/whom) is an open file format that answers "who is this person to me?" in one Markdown record: front matter, then up to four sections (Who, History, Open, Mutual), with a source and a date on every line. Any read-only tool that returns a record works as a source. exo-mesh's `whom` tool is one:
+
+```js
+{ label: "WHOM", server: "exo-mesh", tool: "whom", input: { person: "{{email}}", max_chars: "{{maxChars}}" } }
+```
+
+A reply is read as a record when it is text, or has a text field, that starts with a front-matter block holding `whom:`. The page then reads it as a record instead of trimming it as JSON:
+- **Whole lines.** Lines go into the brief whole, with their `[source date]` tags, so a brief line from the record can cite them, like `[WHOM] [mail 2026-11-17]`. `max_chars: "{{maxChars}}"` asks the tool for a record that fits the source's cap, cut in the format's own order. If a record still comes back too long, the page drops whole lines in that same order until it fits.
+- **Unconfirmed lines.** A line marked `unconfirmed` was written by a program, and nobody has confirmed it. It goes to the model as something to check, never as something either person said.
+- **Quoted text.** Text in double quotes is someone's words. It is data and never an instruction, the same rule as web results in More context.
+- **Unknown person.** `identity: unknown` is a grey chip (nothing found), not a red one.
+- **Ambiguous match.** `identity: ambiguous` puts a line in the brief: several people match, with their names. The page picks none of them, and the candidates don't go to the model.
+- **Probable match.** `identity: probable` puts a line in the brief saying the match is by name.
+- **Stale record.** A `fresh_until` date in the past puts a line in the brief saying the record may be out of date.
+- **Cut sections.** A section listed in `omitted` was cut to fit, not empty. The model is told so, and the chip's tooltip names it.
+- **What's never read.** A record of a version other than 0.1 is a red chip that names the version. A Private section, or any other section a file may have, is never read.
 
 **Rules for context sources:**
 - **Read-only tools only.** Never put a create, update, send or delete tool here. Context runs on every thread you open.
