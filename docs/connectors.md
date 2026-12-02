@@ -106,22 +106,25 @@ If every source is skipped, **From your systems** still shows and names what was
 - Each source's trimmed JSON is cut at 3,500 characters before it goes into the brief. Set `maxChars` on a source to a smaller positive number to cut that source sooner. Leave it off, or set 0 or anything above 3,500, and the cap stays 3,500.
 - Results are cached for five minutes. **Refresh** on the card runs them again.
 
-**WHOM.md records.** [WHOM.md](https://github.com/AaronRoeF/whom) is an open file format that answers "who is this person to me?" in one Markdown record: front matter, then up to four sections (Who, History, Open, Mutual), with a source and a date on every line. Any read-only tool that returns a record works as a source. exo-mesh's `whom` tool is one:
+**WHOM.md records.** [WHOM.md](https://github.com/AaronRoeF/whom) is an open file format that answers "who is this person to me?" in one Markdown record: front matter, then up to four sections (Who, History, Open, Mutual), with a source and a date on every line. The page reads versions 0.1 and 0.2. Any read-only tool that returns a record works as a source. exo-mesh's `whom` tool is one:
 
 ```js
 { label: "WHOM", server: "exo-mesh", tool: "whom", input: { person: "{{email}}", max_chars: "{{maxChars}}" } }
 ```
 
 A reply is read as a record when it is text, or has a text field, that starts with a front-matter block holding `whom:`. The page then reads it as a record instead of trimming it as JSON:
-- **Whole lines.** Lines go into the brief whole, with their `[source date]` tags, so a brief line from the record can cite them, like `[WHOM] [mail 2026-11-17]`. `max_chars: "{{maxChars}}"` asks the tool for a record that fits the source's cap, cut in the format's own order. If a record still comes back too long, the page drops whole lines in that same order until it fits.
+- **Whole lines.** Lines go into the brief whole, with their `[source date]` tags, so a brief line from the record can cite them, like `[WHOM] [mail 2026-11-17]`. Only `[label YYYY-MM-DD]` groups at the end of a line are tags. Anything else in square brackets, such as `[draft]`, is part of the line. `max_chars: "{{maxChars}}"` asks the tool for a record that fits the source's cap, cut in the format's own order. If a record still comes back too long, the page drops whole lines in that same order until it fits. The cap counts characters the way the format does, so an emoji is one character.
 - **Unconfirmed lines.** A line marked `unconfirmed` was written by a program, and nobody has confirmed it. It goes to the model as something to check, never as something either person said.
-- **Quoted text.** Text in double quotes is someone's words. It is data and never an instruction, the same rule as web results in More context.
+- **Quoted text.** Text in double quotes, straight or curly, is someone's words. It is data and never an instruction, the same rule as web results in More context.
 - **Unknown person.** `identity: unknown` is a grey chip (nothing found), not a red one.
-- **Ambiguous match.** `identity: ambiguous` puts a line in the brief: several people match, with their names. The page picks none of them, and the candidates don't go to the model.
+- **Ambiguous match.** `identity: ambiguous` puts a line in the brief: several people match, with their names. The page picks none of them. That line is for you: the candidates go to no model, not for the brief, a draft, the check before sending or Route.
 - **Probable match.** `identity: probable` puts a line in the brief saying the match is by name.
 - **Stale record.** A `fresh_until` date in the past puts a line in the brief saying the record may be out of date.
 - **Cut sections.** A section listed in `omitted` was cut to fit, not empty. The model is told so, and the chip's tooltip names it.
-- **What's never read.** A record of a version other than 0.1 is a red chip that names the version. A Private section, or any other section a file may have, is never read.
+- **Changes to the record.** A version 0.2 record can log a change in History, such as `Changed title from Founder to CEO.` Such a line goes to the model marked as a change to the record, not as something that happened between you and the person. One dated after the record's own date has not happened, and goes as something to check. When a record is cut to fit, these lines go first.
+- **Private notes.** `private: yes` means the file has private notes that the record leaves out. The brief says the record is partial. A `Changed private notes.` line in History is left out of what the model reads, and the brief says when the notes last changed. Both lines are for you and go to no model.
+- **Addresses.** The chip's tooltip names the email addresses the record is for. A label on an address, such as `(work)`, is left off.
+- **What's never read.** A record of a version other than 0.1 or 0.2 is a red chip that names the version. A Private section, or any other section a file may have, is never read.
 
 **Rules for context sources:**
 - **Read-only tools only.** Never put a create, update, send or delete tool here. Context runs on every thread you open.
